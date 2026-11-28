@@ -1,0 +1,31 @@
+{
+  "name": "aether",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Aether M0-B: bounded Core and versioned contract skeleton.",
+  "scripts": {
+    "build": "node tools/project.mjs build",
+    "typecheck": "node tools/project.mjs typecheck",
+    "test": "node tools/project.mjs test",
+    "verify": "node tools/project.mjs verify"
+  },
+  "engines": {
+    "node": "26.13.1",
+    "npm": "11.20.0"
+  },
+  "packageManager": "npm@11.20.0",
+  "dependencies": {
+    "fastify": "5.12.8",
+    "ajv": "8.20.0",
+    "better-sqlite3": "13.2.0"
+  },
+  "devDependencies": {
+    "typescript": "7.0.2",
+    "@types/node": "26.6.11",
+    "@types/better-sqlite3": "9.6.0"
+  },
+  "overrides": {
+    "@types/node": "26.6.11"
+  }
+}
