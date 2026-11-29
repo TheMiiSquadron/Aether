@@ -78,3 +78,18 @@ Recommended next action: review M1-B's implementation, screenshots and bounded l
 - `docs/MILESTONES.md`, this report and preparation documentation; authorized canonical Planning plan/contracts/manifest/reuse and status links.
 
 Use standalone `.tools/node-v26.13.1-win-x64/node.exe` for `tools/build-home-m1.mjs` (release) or `--qualification` (instrumented synthetic root), and the `tools/qualify-*-m1.mjs` / `tools/measure-home-m1.mjs` checks. Native build is `tools/build-native-m1.ps1`. Root and Home strict typechecks use their existing pinned compiler/configuration. Exact executed commands, criteria, versions and outputs are indexed under `.evidence/m1-a-preparation`, `.evidence/m1-b-preparation` and `.evidence/m1-b`; caches/evidence/builds remain ignored. Reproduction should use a new qualification root, never a preserved failure artifact or production store.
+
+
+## Subsequent secure fresh-enrollment follow-up
+
+The seven-method bridge and v1 trust profile above describe the accepted original M1-B checkpoint. The authorized follow-up adds four fixed recovery methods and managed trust generations in a separate synthetic qualification build. See [fresh enrollment](M1-B-FRESH-ENROLLMENT.md) for current contracts, exact evidence, retirement/rollback boundaries and the personal-migration hold. The original qualification evidence and working personal release remain preserved.
+
+
+## Personal production deployment — November 29, 2026
+
+Alex subsequently authorized deployment and personal migration. Following a cancelled verification and explicit resumption, Alex personally completed Windows Hello. The hardened enrollment-production Home is deployed and left connected; managed generation 1 rotates both pairs and retires all four prior fingerprints. All stable IDs and original data/preference/recovery hashes were preserved; 25 post-migration checks passed. The original audit and permanent guard remain intact. See [actual deployment outcome](M1-B-PERSONAL-DEPLOYMENT.md) for the distinction between live connection and in-memory retired-certificate tests, evidence, changed files and remaining limits. This supersedes the earlier personal-migration hold only. M1-C, commits and pushes remain held.
+
+
+## Accepted checkpoint publication — November 29, 2026
+
+Alex accepted the fresh-enrollment implementation, qualification and completed personal production deployment, including their stated limitations, and authorized the GitHub checkpoint on main. Earlier hold/no-publication statements above describe previous review boundaries. Current scope includes security/enrollment implementation, isolated qualification tooling, hardened production activation and public-safe documentation. Private evidence, installation identifiers, credentials, generated artifacts and runtime stores remain local. Canonical Planning remains outside this Git repository; accepted decisions are reflected in these application contracts/reports. Broader operational-limit work remains the next separate objective; M1-C is held.

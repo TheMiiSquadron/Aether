@@ -1,6 +1,10 @@
 import {contextBridge,ipcRenderer} from 'electron';
 function empty(channel:string,args:unknown[]){if(args.length)return Promise.reject(Error('INVALID_PAYLOAD'));return ipcRenderer.invoke(channel);}
 contextBridge.exposeInMainWorld('aether',Object.freeze({
+ enrollmentStatus:(...args:unknown[])=>empty('aether:enrollment:status',args),
+ beginEnrollment:(...args:unknown[])=>empty('aether:enrollment:begin',args),
+ cancelEnrollment:(...args:unknown[])=>empty('aether:enrollment:cancel',args),
+ maintainEnrollment:(...args:unknown[])=>empty('aether:enrollment:maintain',args),
  connect:(...args:unknown[])=>empty('aether:connect',args),
  status:(...args:unknown[])=>empty('aether:status',args),
  renew:(...args:unknown[])=>empty('aether:renew',args),

@@ -17,7 +17,7 @@ import { createFixtureWorkerManager } from "../src/workers/supervisor.js";
 import { createCoreHarness } from "../src/transport/injection.js";
 
 const createPersistenceHarness = (options: Parameters<typeof createComparisonHarness>[0]) => createComparisonHarness({ ...options, publisher: "rename" });
-const evidence = resolve(process.env.AETHER_QUALIFY_M1 === "1" ? ".evidence/m1-b/m0-regression" : process.env.AETHER_QUALIFY_FINAL === "1" ? ".evidence/m0-final" : process.env.AETHER_QUALIFY_COMMIT === "1" ? ".evidence/m0-e-commit-record" : process.env.AETHER_QUALIFY_PUBLICATION === "1" ? ".evidence/m0-e-publisher-recovery" : ".evidence/m0-e");
+const evidence = resolve(process.env.AETHER_EVIDENCE_DIRECTORY ?? (process.env.AETHER_QUALIFY_M1 === "1" ? ".evidence/m1-b/m0-regression" : process.env.AETHER_QUALIFY_FINAL === "1" ? ".evidence/m0-final" : process.env.AETHER_QUALIFY_COMMIT === "1" ? ".evidence/m0-e-commit-record" : process.env.AETHER_QUALIFY_PUBLICATION === "1" ? ".evidence/m0-e-publisher-recovery" : ".evidence/m0-e"));
 const diagnosticPath = join(evidence, "worker-diagnostics.jsonl");
 function root(): string { mkdirSync(resolve(".fixtures"), { recursive: true }); return mkdtempSync(resolve(".fixtures/m0-c-m0-e-")); }
 async function session(app: PersistenceHarness): Promise<FixtureSession> {

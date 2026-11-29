@@ -4,13 +4,13 @@ import tls from 'node:tls';
 import { join,dirname,resolve } from 'node:path';
 import { writeFileSync,mkdirSync,readFileSync,existsSync,statSync,appendFileSync,openSync,fsyncSync,closeSync } from 'node:fs';
 import {createHash} from 'node:crypto';
-import { VERSION,SESSION,loadCredentials,endpoint,helperChild,ready,pipeStream,receive,send,nonce,plain,keys,checkHelper,guardedRoot,credentialPath,type Frame } from './trust.js';
+import { VERSION,SESSION,loadCredentials,endpoint,helperChild,ready,pipeStream,receive,send,nonce,plain,keys,checkHelper,guardedRoot,credentialRevision,trustRevoked,type Frame } from './trust.js';
 declare const __HELPER_SHA__:string;
 const root=resolve(process.argv[2]??'');
 const helper=join(__dirname,'aether-local.exe');checkHelper(helper,__HELPER_SHA__);
 const foundation=createCore();
 const credentials=loadCredentials(root,helper);if(credentials.revoked)process.exit(3);
-const credentialHash=createHash('sha256').update(readFileSync(credentialPath(root))).digest('hex');
+const credentialHash=credentialRevision(root,helper);
 const id=endpoint(root,credentials),boot=nonce();
 const auditPath=guardedRoot(join(root,'logs','home-audit.jsonl'));
 function audit(id:string,operation:string,outcome:boolean){const safe=['session.open','session.renew','home.status'].includes(operation)?operation:'unavailable';if(existsSync(auditPath)&&statSync(auditPath).size>=1048576)throw Error('AUDIT_UNAVAILABLE');appendFileSync(auditPath,JSON.stringify({at:Date.now(),id,operation:safe,allowed:outcome,profile:VERSION})+'\n');if(safe!=='home.status'){const fd=openSync(auditPath,'r+');try{fsyncSync(fd);}finally{closeSync(fd);}}}
@@ -27,9 +27,9 @@ async function main(){lock=helperChild(helper,'lock',id);await ready(lock,'stdou
   receive(socket,value=>{const now=Date.now();const reply=(requestId:string,ok:boolean,result:unknown)=>{try{audit(requestId,plain(value)&&typeof value.operation==='string'?value.operation:'invalid',ok);}catch{send(socket,{version:VERSION,id:requestId,ok:false,error:'AUDIT_UNAVAILABLE'});socket.end();return;}send(socket,{version:VERSION,id:requestId,ok,...(ok?{result}:{error:result})});};
    if(!plain(value)||!keys(value,['version','id','operation','payload','session'])||typeof value.id!=='string'||!/^[a-f0-9]{32}$/.test(value.id)||typeof value.operation!=='string'||!plain(value.payload)){socket.destroy();return;}
    const v=value as unknown as Frame;if(v.version!==VERSION){reply(v.id,false,'INCOMPATIBLE_VERSION');return;}
-   let currentHash;try{currentHash=createHash('sha256').update(readFileSync(credentialPath(root))).digest('hex');}catch{reply(v.id,false,'CREDENTIAL_VERIFICATION_FAILED');socket.end();return;}
+   let currentHash;try{currentHash=credentialRevision(root,helper);}catch{reply(v.id,false,'CREDENTIAL_VERIFICATION_FAILED');socket.end();return;}
    if(currentHash!==credentialHash){reply(v.id,false,'CREDENTIAL_PROFILE_CHANGED');socket.end();return;}
-   if(existsSync(guardedRoot(join(root,'security','revoked')))){reply(v.id,false,'REVOKED');socket.end();return;}
+   if(trustRevoked(root,helper)){reply(v.id,false,'REVOKED');socket.end();return;}
    if(++count>10000){reply(v.id,false,'SESSION_OPERATION_LIMIT');socket.end();return;}
    if(v.operation==='session.open'){if(opened||!keys(v.payload,['installationId'])||v.payload.installationId!==credentials.installationId){reply(v.id,false,'AUTHORIZATION_DENIED');return;}clearTimeout(handshake);opened=true;reply(v.id,true,{...session.open(),boot});return;}
    try{session.verify(v.session);}catch(error){reply(v.id,false,error instanceof Error?error.message:'UNAUTHENTICATED');return;}

@@ -12,7 +12,7 @@ import { commitNames, publishedSnapshot, publishCommit, readCommit, type CommitO
 import { monotonicMs, STORAGE_VERSION, type Manifest, type Snapshot, type WireRequest } from "../src/persistence/protocol.js";
 import { safeFailure } from "../src/persistence/diagnostics.js";
 
-const evidence = resolve(process.env.AETHER_QUALIFY_M1 === "1" ? ".evidence/m1-b/m0-regression" : process.env.AETHER_QUALIFY_FINAL === "1" ? ".evidence/m0-final" : ".evidence/m0-e-commit-record");
+const evidence = resolve(process.env.AETHER_EVIDENCE_DIRECTORY ?? (process.env.AETHER_QUALIFY_M1 === "1" ? ".evidence/m1-b/m0-regression" : process.env.AETHER_QUALIFY_FINAL === "1" ? ".evidence/m0-final" : ".evidence/m0-e-commit-record"));
 mkdirSync(evidence, { recursive: true }); mkdirSync(resolve(".fixtures"), { recursive: true });
 const root = (): string => mkdtempSync(resolve(".fixtures/m0-c-commit-"));
 const log = (value: unknown): void => appendFileSync(join(evidence, "commit-checks.jsonl"), JSON.stringify({ at: new Date().toISOString(), value }) + "\n");
