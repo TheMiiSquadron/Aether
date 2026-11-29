@@ -12,7 +12,7 @@ import { publishSnapshot, sealSnapshot, type PublicationEvent, type PublicationO
 import { isReply, isPublicationCancellation, monotonicMs, STORAGE_VERSION, StorageError, type Fault, type Manifest } from "../src/persistence/protocol.js";
 
 const createPersistenceHarness = (options: Parameters<typeof createComparisonHarness>[0]) => createComparisonHarness({ ...options, publisher: "rename" });
-const evidence = resolve(process.env.AETHER_QUALIFY_FINAL === "1" ? ".evidence/m0-final" : process.env.AETHER_QUALIFY_COMMIT === "1" ? ".evidence/m0-e-commit-record" : ".evidence/m0-e-publisher-recovery"); mkdirSync(evidence, { recursive: true }); mkdirSync(resolve(".fixtures"), { recursive: true });
+const evidence = resolve(process.env.AETHER_QUALIFY_M1 === "1" ? ".evidence/m1-b/m0-regression" : process.env.AETHER_QUALIFY_FINAL === "1" ? ".evidence/m0-final" : process.env.AETHER_QUALIFY_COMMIT === "1" ? ".evidence/m0-e-commit-record" : ".evidence/m0-e-publisher-recovery"); mkdirSync(evidence, { recursive: true }); mkdirSync(resolve(".fixtures"), { recursive: true });
 const log = (value: unknown): void => appendFileSync(join(evidence, "checks.jsonl"), JSON.stringify({ at: new Date().toISOString(), value }) + "\n");
 const root = (): string => mkdtempSync(resolve(".fixtures/m0-c-pub-recovery-"));
 const code = (expected: string) => (error: unknown): boolean => error instanceof StorageError && error.code === expected;

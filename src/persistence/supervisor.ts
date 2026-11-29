@@ -42,7 +42,7 @@ export async function createPersistenceHarness(options: { root: string; fault?: 
   const env = { SystemRoot: process.env.SystemRoot ?? "C:\\Windows", PATH: dirname(runtime), TEMP: join(workspace, ".cache/tmp"), TMP: join(workspace, ".cache/tmp"), NODE_COMPILE_CACHE: join(workspace, ".cache/node-compile") };
   const lease = acquireFixtureLease(root, options.recoverStaleLease === true);
   const releaseLease = (): void => lease.release();
-  const diagnosticFd = openSync(join(workspace, process.env.AETHER_QUALIFY_FINAL === "1" ? ".evidence/m0-final/worker-diagnostics.jsonl" : process.env.AETHER_QUALIFY_COMMIT === "1" ? ".evidence/m0-e-commit-record/worker-diagnostics.jsonl" : process.env.AETHER_QUALIFY_PUBLICATION === "1" ? ".evidence/m0-e-publisher-recovery/worker-diagnostics.jsonl" : ".evidence/m0-e/worker-diagnostics.jsonl"), "a");
+  const diagnosticFd = openSync(join(workspace, process.env.AETHER_QUALIFY_M1 === "1" ? ".evidence/m1-b/m0-regression/worker-diagnostics.jsonl" : process.env.AETHER_QUALIFY_FINAL === "1" ? ".evidence/m0-final/worker-diagnostics.jsonl" : process.env.AETHER_QUALIFY_COMMIT === "1" ? ".evidence/m0-e-commit-record/worker-diagnostics.jsonl" : process.env.AETHER_QUALIFY_PUBLICATION === "1" ? ".evidence/m0-e-publisher-recovery/worker-diagnostics.jsonl" : ".evidence/m0-e/worker-diagnostics.jsonl"), "a");
   let child: ReturnType<typeof fork>;
   try {
     child = fork(fileURLToPath(new URL("./worker.js", import.meta.url)), [root, fault, options.publisher ?? "commit-record"], { execPath: runtime, execArgv: [], env, windowsHide: true, stdio: ["ignore", "ignore", diagnosticFd, "ipc"], serialization: "json" });

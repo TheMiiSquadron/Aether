@@ -1,0 +1,11 @@
+{
+  "name": "@aether/lmstudio-adapter",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Provider-independent boundary; SDK deferred to M1-D, no approved provider runtime dependency",
+  "engines": {
+    "node": "26.13.1",
+    "npm": "11.20.0"
+  }
+}

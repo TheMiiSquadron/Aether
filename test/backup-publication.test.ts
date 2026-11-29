@@ -12,7 +12,7 @@ import { createPersistenceHarness as createComparisonHarness, type PersistenceHa
 import { monotonicMs, StorageError, type Fault, type Snapshot } from "../src/persistence/protocol.js";
 
 const createPersistenceHarness = (options: Parameters<typeof createComparisonHarness>[0]) => createComparisonHarness({ ...options, publisher: "rename" });
-const evidence = resolve(process.env.AETHER_QUALIFY_FINAL === "1" ? ".evidence/m0-final" : process.env.AETHER_QUALIFY_COMMIT === "1" ? ".evidence/m0-e-commit-record" : process.env.AETHER_QUALIFY_PUBLICATION === "1" ? ".evidence/m0-e-publisher-recovery" : ".evidence/m0-e/q0-07-follow-up");
+const evidence = resolve(process.env.AETHER_QUALIFY_M1 === "1" ? ".evidence/m1-b/m0-regression" : process.env.AETHER_QUALIFY_FINAL === "1" ? ".evidence/m0-final" : process.env.AETHER_QUALIFY_COMMIT === "1" ? ".evidence/m0-e-commit-record" : process.env.AETHER_QUALIFY_PUBLICATION === "1" ? ".evidence/m0-e-publisher-recovery" : ".evidence/m0-e/q0-07-follow-up");
 mkdirSync(evidence, { recursive: true });
 mkdirSync(resolve(".fixtures"), { recursive: true });
 const record = (value: unknown): void => appendFileSync(join(evidence, "observations.jsonl"), JSON.stringify({ at: new Date().toISOString(), value }) + "\n");
