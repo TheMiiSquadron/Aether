@@ -1,6 +1,7 @@
 import type Database from "better-sqlite3";
 import { randomUUID } from "node:crypto";
 import { fail, type Fault, type Identities } from "./protocol.js";
+import { CONTROL_TABLES } from "../control/contracts.js";
 
 // Adapted from Selene conversationStore: explicit transactions, strict tables,
 // pre-migration shape checks, version rejection and no rebuilding unknown stores.
@@ -19,21 +20,23 @@ export function transaction<T>(db: Database.Database, operation: () => T): T {
 export function faultAt(configured: Fault, point: Fault): void { if (configured === point) process.exit(86); }
 const normalized = (sql: string): string => sql.replace(/\s+/g, " ").trim();
 export function version(db: Database.Database): number { return Number(db.pragma("user_version", { simple: true })); }
-export function verifySchema(db: Database.Database, expectedVersion: 1 | 2): void {
+export function verifySchema(db: Database.Database, expectedVersion: 1 | 2 | 3): void {
   const expected: Record<string, string> = { identities: TABLES.identities, managed_files: TABLES.managed_files, records: TABLES.records, records_scope_idx: INDEX_SQL };
-  if (expectedVersion === 2) expected.metadata = TABLES.metadata;
+  if (expectedVersion >= 2) expected.metadata = TABLES.metadata;
+  if (expectedVersion === 3) Object.assign(expected, CONTROL_TABLES);
   const actual = db.prepare("SELECT name,sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' ORDER BY name").all() as { name: string; sql: string }[];
   if (actual.length !== Object.keys(expected).length || actual.some(row => !expected[row.name] || normalized(row.sql) !== normalized(expected[row.name] ?? ""))) fail("INCOMPATIBLE");
   const foreignKeys: unknown = db.pragma("foreign_key_check");
   if (!Array.isArray(foreignKeys) || foreignKeys.length !== 0 || db.pragma("quick_check", { simple: true }) !== "ok") fail("RECOVERY_REQUIRED");
-  if (expectedVersion === 2) {
-    const meta = db.prepare("SELECT key,value FROM metadata ORDER BY key").all();
-    if (JSON.stringify(meta) !== JSON.stringify([{ key: "format", value: "synthetic-records-v2" }])) fail("INCOMPATIBLE");
+  if (expectedVersion >= 2) {
+    const meta = db.prepare("SELECT key,value FROM metadata ORDER BY key").all() as { key: string; value: string }[];
+    if (expectedVersion === 2 && JSON.stringify(meta) !== JSON.stringify([{ key: "format", value: "synthetic-records-v2" }])) fail("INCOMPATIBLE");
+    if (expectedVersion === 3 && (meta.length !== 3 || meta[0]?.key !== "format" || meta[0].value !== "synthetic-records-v3" || meta[1]?.key !== "last_auth_time" || meta[2]?.key !== "policy_revision" || !meta.slice(1).every(row => /^(0|[1-9][0-9]{0,15})$/.test(row.value) && Number.isSafeInteger(Number(row.value))))) fail("INCOMPATIBLE");
   }
 }
 export function initializeSchema(db: Database.Database, fault: Fault): void {
   const current = version(db);
-  if (![0, 1, 2].includes(current)) fail("INCOMPATIBLE");
+  if (![0, 1, 2, 3].includes(current)) fail("INCOMPATIBLE");
   db.pragma("foreign_keys = ON");
   if (current === 0) {
     if ((db.prepare("SELECT name FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'").all()).length) fail("INCOMPATIBLE");
@@ -53,7 +56,18 @@ export function initializeSchema(db: Database.Database, fault: Fault): void {
       faultAt(fault, "migration-before-commit");
     });
   }
-  verifySchema(db, 2);
+  if (version(db) === 2) {
+    verifySchema(db, 2);
+    transaction(db, () => {
+      for (const sql of Object.values(CONTROL_TABLES)) db.exec(sql);
+      db.prepare("UPDATE metadata SET value=? WHERE key='format'").run("synthetic-records-v3");
+      db.prepare("INSERT INTO metadata VALUES (?,?)").run("last_auth_time", "0");
+      db.prepare("INSERT INTO metadata VALUES (?,?)").run("policy_revision", "0");
+      db.pragma("user_version = 3");
+      faultAt(fault, "migration-v3-before-commit");
+    });
+  }
+  verifySchema(db, 3);
 }
 export function identities(db: Database.Database): Identities {
   const rows = db.prepare("SELECT slot,id FROM identities ORDER BY slot").all() as { slot: string; id: string }[];

@@ -31,3 +31,7 @@ coverage/
 *.pfx
 credentials*.json
 secrets*.json
+# One-off Q0-07 diagnostic utilities stay local with retained evidence.
+/tools/q0-07-driver-status.ps1
+/tools/q0-07-trace-review.mjs
+/tools/q0-07-trace-runner.mjs

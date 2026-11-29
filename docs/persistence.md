@@ -1,4 +1,36 @@
-# M0-C persistence design
+# Aether persistence architecture
+
+## Accepted commit-record publication (November 28, 2026)
+
+Commit-record publication is the default in the private fixture store, supervisor and worker. The original `rename` publisher is retained only as an explicitly selected comparison/reference; neither mode is exposed as an unauthenticated route. No dependency, public Core contract, private IPC version, database schema or manifest version changed.
+
+New snapshots stay at `backups/<UUID>.object` or `restores/<UUID>.object`. Existing preparation, SQLite relationship checks and exact inventory/hash/identity sealing apply. The backup database is explicitly flushed after normalization and verification; managed files, restoration copies, manifests and commit candidates use exclusive creation, file flush and close. A manifest alone is not publication. The publisher writes `<UUID>.commit.tmp`, flushes/closes it, yields for validated cancellation, revalidates the sealed object and record identity/bytes, then calls `linkSync` exactly once to create `<UUID>.commit.json` without replacement. Generic EPERM is never retried and there is no copy fallback. Both names are outside the sealed object directory.
+
+Commit-record format `1.0.0` binds kind, publication/request IDs, generated object name, installation ID, manifest digest and restricted activation. Only this separately validated record format permits two hard links, and only when the expected temporary name references the same file and bytes. All snapshot data retains the single-link rule. Temporary-link deletion is post-publication cleanup: failure retains a readable committed record and its temporary link, not a false rollback. No code subsequently writes through either link. This is logical immutability within the trusted fixture profile, not OS containment against another writer.
+
+`publishedSnapshot` reads new records and legacy `.complete`/`.review` directories. An invalid record fails closed; an uncommitted object or temporary record cannot fall back to a legacy interpretation. Conflicting new/legacy names are rejected. Legacy `.pending` directories are never promoted. New restoration objects remain separate restricted review snapshots and never activate data or permissions.
+
+The original five-second submission deadline, validated out-of-queue cancellation and durable intent/acknowledgement fence remain in effect. The publication phase retains a 500-ms budget; no new retry class is assumed. Late or ambiguous commits return `UNCERTAIN` and require reconciliation; a committed snapshot is never replayed or deleted to simulate cancellation. Process death after intent creation leaves the fence, including before the final record exists. An abandoned object before intent creation remains unpublished; startup neither promotes nor deletes it. Existing directory-entry capacity bounds remain conservative (records and retained temporary entries also consume the bound).
+
+The hard-link operation provides no-replace namespace publication on the qualified filesystem, not a multi-file physical power-loss transaction. File flushes do not establish parent-directory metadata ordering on every platform/device. Physical power-loss durability, other filesystems and non-Windows platforms remain unverified; unsupported link errors are terminal. No native helper, elevated process or additional dependency was introduced. Evidence, measured results, initial failures and disposition are recorded in [the prototype report](../.evidence/m0-e-commit-record/REPORT.md).
+
+## Earlier shared-publisher implementation
+
+The following retained comparison design and dated increment observations are historical. Partial/inactive recommendations below are superseded by the accepted default above and [final M0 qualification](M0-QUALIFICATION.md). The rename comparison itself remains unqualified for held-child EPERM; it is not the selected publication profile.
+
+**Current M0-E shared-publisher prototype:** Private persistence IPC is now **3.0.0**; database schema 3, manifest 2.0.0 and public Core contract 1.0.0 are unchanged. The dated increment descriptions below are historical. [Prototype evidence](../.evidence/m0-e-publisher-recovery/REPORT.md) and the consolidated report record the actual qualification and unresolved EPERM limitation.
+
+Both backup and restoration use `publication.ts`: up to three Windows rename attempts, delayed by 25 ms and then 100 ms, with a 500 ms monotonic recovery budget and the original five-second submission-to-reply IPC deadline. Only `EBUSY` from `rename` is eligible; generic `EPERM`, validation errors and permission denial are terminal. Retries revalidate exact manifest/DB/managed-file bytes, directory/file identities, ownership paths and inventory; semantic SQLite checks are reused only for identical data. The destination guard is repeated immediately before each rename. It remains a trusted single-publisher check, not atomic no-replace protection against another local actor.
+
+The five-second deadline is carried on the versioned request using the qualified same-machine Windows monotonic clock, checked at receipt/execution/publication and never reset for retries. Cancellation uses a separate fixed schema, exact operation ID and opaque per-operation key; it updates only an AbortController outside the serialized database queue. Closing the harness requests cancellation before shutdown. A cancellation request is not proof of cancellation: the original reply reports cancelled-before-commit, completed, or uncertain. Individual synchronous OS/validation calls cannot be preempted by this JavaScript budget; an overrun prevents another attempt. A rename that commits late is logged as `published-late`, returns `UNCERTAIN` and stays fenced for reconciliation, while the supervisor retains its five-second timeout/termination behavior.
+
+Before publication, a flushed `.publication-intent.json` outside the snapshot records a pending operation. Only the matching supervisor acknowledgement can remove it after successful publication. Unknown/wrong keys cannot clear it. Crash, acknowledgement loss or an ambiguous rename leaves the intent across restart and blocks new publications with `RECOVERY_REQUIRED`; existing records remain independently scoped. There is deliberately no automatic replay, promotion, restore activation or automatic intent-clear API. Resolving a retained intent requires explicit manual reconciliation under review. Request deduplication is bounded to a worker lifetime; this is not a general distributed exactly-once protocol.
+
+Deterministic tests use fresh synthetic fixtures, nonprivileged owned Windows handles and separately labelled injected failures. `tools/qualify-publisher-recovery.mjs --full` runs strict compilation and the affected full regression suite using the pinned portable Node runtime. Set up output remains under `.cache`, `dist`, `.fixtures/m0-c-*` and `.evidence/m0-e-publisher-recovery`; earlier evidence is preserved. **The reproduced child-file EPERM condition is not automatically recovered; Q0-07 remains Partial.**
+
+**M0-E qualification update:** [Consolidated report](../.evidence/m0-e/QUALIFICATION-REPORT.md) records eleven passed bounded gates and partial Q0-07. New request/phase/native-code diagnostics localized a normal failure to backup publication (`EPERM`) without identifying its underlying cause. A separately demonstrated existing-target overwrite defect was repaired with an explicit publication-entry guard; no retry or speculative `EPERM` fix was introduced. Original failure evidence is unchanged, and M0 is not recommended Verified/closed.
+
+**M0-D extension, November 28, 2026:** The storage foundation below now includes schema 3, exact private IPC `2.0.0`, current record authorization and durable audit/task state. [Authority and worker design](authority-and-workers.md) describes the added trust boundary, structured lease recovery and updated qualification limits. Original M0-C evidence is historical and unchanged. The backup failure and disconnected-authorization discrepancy remain open.
 
 This implementation is a private **synthetic-fixture harness**, not a production storage or authentication endpoint. It is not wired to an unauthenticated Core operation. Existing `core.status` truthfully reports Core backends unavailable, and protected requests still return 401. No new dependency, global runtime change, installation, listener, autostart or legacy data import is involved.
 
@@ -10,20 +42,27 @@ This implementation is a private **synthetic-fixture harness**, not a production
 - `store.ts` / `schema.ts`: the child owns better-sqlite3. No driver import or synchronous SQL occurs in Core/supervisor. The integration test imports the driver separately to construct/inspect its own synthetic malformed/historical fixtures.
 - `paths.ts`: existing canonical `.fixtures/m0-c-*` roots only, fixed/generated children, exclusive file creation, byte-bounded reads and file fsync. Root/component junctions/symlinks and hard-linked files are rejected. This is path hygiene for a trusted local process, not race-proof OS containment against a hostile local user.
 
-An exclusive nonce lease at `.persistence.lock` prevents two harness supervisors from opening the same root. The parent removes only its exact lease after observed child exit. If the parent itself crashes, a stale lease can remain and blocks reopening for review; it is never silently stolen or removed. The lease is not distributed fencing or a production security boundary. Startup state is a snapshot, not live telemetry.
+An exclusive nonce lease at `.persistence.lock` prevents two harness supervisors from opening the same root. The parent removes only its exact lease after observed child exit. If the parent itself crashes, a stale lease can remain and blocks reopening for review; it is never silently stolen or removed. M0-D adds explicit structured stale-lease recovery only after the recorded processes are proven absent; unknown or unverifiable leases stay blocked. The lease is not distributed fencing or a production security boundary. Startup state is a snapshot, not live telemetry.
 
 ## Stable identities and interfaces
 
-Schema version 1 creates three distinct UUIDs in `identities`: `installation`, `owner.initial`, `assistant.selene`. They are local identifiers, not device keys or authenticated grants. Named `owner.synthetic` / `assistant.synthetic` slots can be provisioned only through the explicitly invoked private fixture control channel. Names map to durable IDs; per-process scope tokens and fixture task/session context are ephemeral.
+Schema version 1 creates three distinct UUIDs in `identities`: `installation`, `owner.initial`, `assistant.selene`. They are local identifiers, not device keys or authenticated grants. Named `owner.synthetic` / `assistant.synthetic` slots can be provisioned only through the explicitly invoked private fixture control channel. Names map to durable IDs; scope tokens are per-process and revoked at restart, while fixture task/control records are now durable under M0-D.
 
-The privileged fixture controller can acquire one of four synthetic owner/assistant combinations. A session captures its scope in the child. Record input cannot supply or change owner/assistant IDs. `PersistencePort` validates the full versioned input and compares every context field with the bound session before issuing IPC. Raw fixture convenience methods are available to trusted test composition only; they are not an alternative unauthenticated product API. Provider interfaces have no implementation.
+The privileged fixture controller can acquire one of four synthetic owner/assistant combinations. A session captures its scope in the child and starts paused with no grants. Record input cannot supply or change owner/assistant IDs. `PersistencePort` validates the full versioned input and compares every context field with the bound session before issuing IPC. Every record method also enforces current policy inside persistence; convenience methods do not bypass it. Provider interfaces have no implementation.
 
 ```typescript
 // Compiled test/composition code; root must already be a new .fixtures/m0-c-* directory.
 const persistence = await createPersistenceHarness({ root });
 try {
   const session = await persistence.session();
-  const record = await session.write(randomUUID(), 0, { synthetic: "fixture" });
+  const recordId = randomUUID();
+  // Explicit trusted owner-fixture setup; no default permission is inferred.
+  await persistence.admin({ kind: "task.state", taskId: session.context.taskId, state: "active", resume: true });
+  for (const operation of ["read", "write"] as const) {
+    await persistence.admin({ kind: "rule.put", token: session.context.sessionId,
+      operation, resourceId: recordId, effect: "allow", expiresAt: session.expiresAt });
+  }
+  const record = await session.write(recordId, 0, { synthetic: "fixture" });
   const reply = await session.port.read({
     contractVersion: "1.0.0", requestId: randomUUID(),
     context: session.context, payload: { recordId: record.id },
@@ -53,7 +92,7 @@ Tests deliberately exit the child before/after record commit, after staging/publ
 
 ## Backup and restore boundary
 
-All child operations are serialized. Backup uses SQLite's supported backup API while subsequent fixture writes wait, copies/flushes the immutable managed files in the snapshot, normalizes the captured standalone database to DELETE journaling, then validates the set. Manifest `1.0.0` records schema version 2, installation lineage, database hash/size, exact managed-file inventory, synthetic-only scope and restricted activation. A `.pending` directory is published as `.complete` only after validation. Prior complete sets are preserved on failure. Each root permits at most 16 backup sets and 16 restore stages; nothing is automatically purged or scheduled.
+All child operations are serialized. Backup uses SQLite's supported backup API while subsequent fixture writes wait, copies/flushes the immutable managed files in the snapshot, normalizes the captured standalone database to DELETE journaling, then validates the set. Current manifest `2.0.0` records schema version 3, installation lineage, database hash/size, exact managed-file inventory, synthetic-only scope and restricted activation. A `.pending` directory is published as `.complete` only after validation. Prior complete sets are preserved on failure. Each root permits at most 16 backup sets and 16 restore stages; nothing is automatically purged or scheduled.
 
 Restore accepts a generated backup ID from that fixture root, validates versions/hashes/schema/identities/file inventory and relationships, copies into a new `.pending` restore directory using exclusive flushed writes, revalidates, then publishes `.review`. It never replaces active storage or enables restored retrieval. Active newer records remain intact. Identity values in the snapshot identify lineage only; they confer no recovered device trust. If publication is interrupted, the pending set remains inactive and is not automatically resumed or published.
 
@@ -77,4 +116,6 @@ No whole module, old database, owner-only architecture, production path, convers
 
 ## Qualification limits
 
-Q0-02 and scoped portions of Q0-03 through Q0-08 have actual fixture evidence. Q0-01 retains strict checks and prior locked-install qualification. Q0-09 execution ownership/recovery, Q0-10 protected audit, full Q0-11 load/cancellation/resource qualification and the broader M0/M3 security gates are pending. The disconnected-authorization discrepancy and all roadmap deferrals are unchanged. M0-D is a separate authorization boundary.
+Focused M0-E Q0-07 follow-up: guarded publication now diagnoses target checks separately from the exact rename, with fixed syscall/errno, process ID, elapsed time and source/destination entry kinds; sensitive exception text/paths are excluded. A controlled owned open descendant reproduced Windows directory-rename `EPERM`, while a separate closed-handle control succeeded. This does not establish the intermittent spontaneous cause. Strict compile/build and 10 focused tests (including 24 fresh backup/restricted-restore pairs) pass; Q0-07 remains Partial and M0 is not Verified. See the consolidated local `.evidence/m0-e/QUALIFICATION-REPORT.md` and preserved follow-up evidence. No retry/delay or speculative publication repair was added. Earlier qualification notes below remain historical increment context.
+
+Q0-02 and scoped portions of Q0-03 through Q0-08 have fixture evidence. Q0-01 retains strict checks and prior locked-install qualification. M0-D adds bounded Q0-03/08/09/10 evidence, including actual Core/worker crashes, current policy and privacy-aware audit; this does not complete all M0/M3 gates. Full Q0-11 capacity/resource tests, production security guarantees, backup reliability and the disconnected-policy resolution remain pending as applicable. M0-E requires separate authorization.

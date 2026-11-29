@@ -35,13 +35,25 @@ export function directory(root: string, name: string): string {
   if (!lstatSync(path).isDirectory()) fail("INVALID_REQUEST");
   return path;
 }
-export function durableNew(path: string, content: string | Buffer): void {
-  const fd = openSync(path, "wx");
-  try { writeFileSync(fd, content); fsyncSync(fd); } finally { closeSync(fd); }
+export type FileWriteStep = "open" | "write" | "flush" | "close";
+export function durableNew(path: string, content: string | Buffer, run: <T>(step: FileWriteStep, action: () => T) => T = (_step, action) => action()): void {
+  const fd = run("open", () => openSync(path, "wx"));
+  try { run("write", () => writeFileSync(fd, content)); run("flush", () => fsyncSync(fd)); }
+  finally { run("close", () => closeSync(fd)); }
 }
 export const sha256 = (content: string | Buffer): string => createHash("sha256").update(content).digest("hex");
 export function boundedRead(path: string, maxBytes: number): Buffer {
   const stat = lstatSync(path);
   if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1 || stat.size > maxBytes) fail("RECOVERY_REQUIRED");
   return readFileSync(path);
+}
+/** Trusted single-publisher fixture guard. Never replace an existing entry,
+ * including a file or dangling link; this is not hostile-race OS containment. */
+export function assertPublicationTargetAbsent(path: string): void {
+  try { lstatSync(path); }
+  catch (error) {
+    if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") return;
+    throw error;
+  }
+  fail("CONFLICT");
 }

@@ -5,8 +5,8 @@ import { spawnSync } from "node:child_process";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const action = process.argv[2];
-if (!["build", "typecheck", "test", "verify"].includes(action)) {
-  console.error("Use build, typecheck, test, or verify.");
+if (!["build", "typecheck", "test", "verify", "qualify"].includes(action)) {
+  console.error("Use build, typecheck, test, verify, or qualify.");
   process.exit(2);
 }
 const runtime = join(root, ".tools", "node-v26.13.1-win-x64");
@@ -27,14 +27,14 @@ Object.assign(env, {
   NPM_CONFIG_CACHE: join(root, ".cache", "npm"),
   NPM_CONFIG_USERCONFIG: join(root, ".cache", "npm-user.npmrc"),
   NPM_CONFIG_GLOBALCONFIG: join(root, ".cache", "npm-global.npmrc"),
-  CI: "true",
+  CI: "true", AETHER_QUALIFY_FINAL: "1",
 });
-const evidence = join(root, ".evidence", "m0-c");
+const evidence = join(root, ".evidence", "m0-final");
 mkdirSync(evidence, { recursive: true });
 mkdirSync(env.TEMP, { recursive: true });
 function run(name, args) {
   const started = new Date().toISOString();
-  const result = spawnSync(node, args, { cwd: root, env, encoding: "utf8", timeout: 60_000, maxBuffer: 8 * 1024 * 1024 });
+  const result = spawnSync(node, args, { cwd: root, env, encoding: "utf8", timeout: name === "test" ? 180_000 : 60_000, maxBuffer: 8 * 1024 * 1024 });
   const record = { action, name, started, finished: new Date().toISOString(), executable: node, args, exitCode: result.status, signal: result.signal, error: result.error?.message ?? null, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
   appendFileSync(join(evidence, "commands.jsonl"), JSON.stringify(record) + "\n");
   if (result.stdout) process.stdout.write(result.stdout);
@@ -51,11 +51,11 @@ if (JSON.parse(readFileSync(join(root, "node_modules", "typescript", "package.js
   process.exit(2);
 }
 const compile = noEmit => run(noEmit ? "typecheck" : "build", [compiler, "--project", "tsconfig.json", "--pretty", "false", ...(noEmit ? ["--noEmit"] : [])]);
-if (action === "typecheck" || action === "verify") compile(true);
-if (["build", "test", "verify"].includes(action)) compile(false);
-if (["test", "verify"].includes(action)) {
+if (["typecheck", "verify", "qualify"].includes(action)) compile(true);
+if (["build", "test", "verify", "qualify"].includes(action)) compile(false);
+if (["test", "verify", "qualify"].includes(action)) {
   const directory = join(root, "dist", "test");
-  const files = readdirSync(directory).filter(name => name.endsWith(".test.js")).sort().map(name => join(directory, name));
+  const files = readdirSync(directory).filter(name => name.endsWith(".test.js") && (action !== "qualify" || ["persistence.test.js", "qualification.test.js"].includes(name))).sort().map(name => join(directory, name));
   if (files.length === 0) { console.error("No compiled tests found."); process.exit(2); }
   run("test", ["--test", "--test-reporter=tap", "--test-timeout=10000", "--test-concurrency=1", ...files]);
 }

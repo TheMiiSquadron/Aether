@@ -8,7 +8,8 @@ import { once } from "node:events";
 import { performance } from "node:perf_hooks";
 import { test } from "node:test";
 import Database from "better-sqlite3";
-import { createPersistenceHarness, type PersistenceHarness } from "../src/persistence/supervisor.js";
+import { createPersistenceHarness as createUnprivilegedHarness, type PersistenceHarness } from "../src/persistence/supervisor.js";
+import { CONTRACT_VERSION } from "../src/contracts/types.js";
 import { isManifest, isReply, isRequest, STORAGE_VERSION, StorageError, type Fault, type Manifest, type State } from "../src/persistence/protocol.js";
 import { sha256 } from "../src/persistence/paths.js";
 import { createCoreHarness } from "../src/transport/injection.js";
@@ -16,6 +17,16 @@ import { createCoreHarness } from "../src/transport/injection.js";
 function fixture(): string {
   mkdirSync(resolve(".fixtures"), { recursive: true });
   return mkdtempSync(resolve(".fixtures/m0-c-"));
+}
+// M0-C storage regressions explicitly provision owner permissions; defaults stay Deny.
+async function createPersistenceHarness(options: Parameters<typeof createUnprivilegedHarness>[0]): Promise<PersistenceHarness> {
+  const app = await createUnprivilegedHarness({ ...options, publisher: "rename" });
+  return Object.freeze({ ...app, get alive() { return app.alive; }, session: async (...args: Parameters<PersistenceHarness["session"]>) => {
+    const session = await app.session(...args);
+    await app.admin({ kind: "task.state", taskId: session.context.taskId, state: "active", resume: true });
+    for (const operation of ["read", "write", "attach", "readFile"] as const) await app.admin({ kind: "rule.put", token: session.context.sessionId, operation, resourceId: "*", effect: "allow", expiresAt: session.expiresAt });
+    return session;
+  } });
 }
 function errorCode(code: string | string[]): (error: unknown) => boolean {
   return error => error instanceof StorageError && (Array.isArray(code) ? code.includes(error.code) : error.code === code);
@@ -56,14 +67,14 @@ test("stable identities, scoped records and driver-independent ports persist acr
     assert.equal(await ownerB.read(recordId), null);
     await assert.rejects(assistantB.write(recordId, 0, { intrusion: true }), errorCode("CONFLICT"));
     await ownerB.write(randomUUID(), 0, { synthetic: "other owner" });
-    const portReply = await session.port.read({ contractVersion: STORAGE_VERSION, requestId: randomUUID(), context: session.context, payload: { recordId } });
+    const portReply = await session.port.read({ contractVersion: CONTRACT_VERSION, requestId: randomUUID(), context: session.context, payload: { recordId } });
     assert.deepEqual(portReply, { ok: true, value: saved });
-    const update = await session.port.write({ contractVersion: STORAGE_VERSION, requestId: randomUUID(), context: session.context, payload: { record: { id: recordId, revision: 1, data: saved.data } } });
+    const update = await session.port.write({ contractVersion: CONTRACT_VERSION, requestId: randomUUID(), context: session.context, payload: { record: { id: recordId, revision: 1, data: saved.data } } });
     assert.equal(update.ok, true);
     await session.attach(recordId, 2, "private synthetic attachment");
     assert.equal(await assistantB.readFile(recordId), null);
     assert.equal(await ownerB.readFile(recordId), null);
-    assert.deepEqual(await session.port.read({ contractVersion: STORAGE_VERSION, requestId: randomUUID(), context: { ...session.context, ownerId: ownerB.context.ownerId }, payload: { recordId } }), { ok: false, code: "UNAUTHORIZED" });
+    assert.deepEqual(await session.port.read({ contractVersion: CONTRACT_VERSION, requestId: randomUUID(), context: { ...session.context, ownerId: ownerB.context.ownerId }, payload: { recordId } }), { ok: false, code: "UNAUTHORIZED" });
   });
   await using(root, async app => {
     assert.equal(app.state.installationId, initial?.installationId);
@@ -88,7 +99,7 @@ test("versioned migration preserves identities and data; interrupted migration r
     assert.equal((prior.prepare("SELECT data FROM records WHERE id=?").get(ids.recordId) as { data: string }).data, '{"synthetic":"v1 preserved"}');
   } finally { prior.close(); }
   await using(root, async app => {
-    assert.equal(app.state.schemaVersion, 2);
+    assert.equal(app.state.schemaVersion, 3);
     assert.equal(app.state.installationId, ids.installationId);
     assert.equal(app.state.ownerId, ids.ownerId);
     assert.equal(app.state.seleneId, ids.seleneId);
@@ -104,6 +115,23 @@ test("future, malformed and nonempty unversioned stores are rejected without res
     await assert.rejects(createPersistenceHarness({ root }), errorCode("INCOMPATIBLE"));
     assert.equal(sha256(readFileSync(path)), before);
   }
+});
+
+test("M0-C schema v2 upgrades to v3 without changing established identities or records", async () => {
+  const root = fixture(), ids = seedV1(root);
+  const db = new Database(join(root, "store.sqlite"));
+  try {
+    db.exec("CREATE TABLE metadata (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL) STRICT");
+    db.prepare("INSERT INTO metadata VALUES (?,?)").run("format", "synthetic-records-v2");
+    db.pragma("user_version = 2");
+  } finally { db.close(); }
+  await using(root, async app => {
+    assert.equal(app.state.schemaVersion, 3);
+    assert.equal(app.state.installationId, ids.installationId);
+    assert.equal(app.state.ownerId, ids.ownerId);
+    assert.equal(app.state.seleneId, ids.seleneId);
+    assert.deepEqual((await (await app.session()).read(ids.recordId))?.data, { synthetic: "v1 preserved" });
+  });
 });
 
 test("optimistic revisions reject stale writes and concurrent writers without losing a committed update", async () => {

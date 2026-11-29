@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Aether M0-B: bounded Core and versioned contract skeleton.",
+  "description": "Aether: bounded Core, supervised persistence, Authority and worker foundation.",
   "scripts": {
     "build": "node tools/project.mjs build",
     "typecheck": "node tools/project.mjs typecheck",
