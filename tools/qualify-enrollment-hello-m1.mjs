@@ -10,7 +10,7 @@ try{
  app=await _electron.launch({executablePath:join(build.packaged[0].packagedPath,'Aether.exe'),env,timeout:15000});const page=await app.firstWindow();await page.getByRole('heading',{name:'A place for our conversations.'}).waitFor();
  if(!existsSync(join(fixture,'security','credentials.dpapi'))){await page.evaluate(()=>window.aether.connect());await waitForStatus(page,'connected');await page.evaluate(()=>window.aether.disconnect());writeFileSync(join(fixture,'security','revoked'),'synthetic-revocation-for-hello-qualification');await page.reload();}
  await app.evaluate(({BrowserWindow})=>{const w=BrowserWindow.getAllWindows()[0];w.restore();w.show();w.focus();});
- await page.getByRole('region',{name:'Local trust recovery'}).waitFor();await page.screenshot({path:join(evidence,'recovery-before.png'),fullPage:true});
+ await page.getByRole('button',{name:'Settings',exact:true}).click();await page.getByRole('button',{name:'Security',exact:true}).click();await page.getByRole('region',{name:'Fresh local enrollment'}).waitFor();await page.screenshot({path:join(evidence,'recovery-before.png'),fullPage:true});
  const before=readFileSync(join(fixture,'security','credentials.dpapi'));
  console.log('SYNTHETIC_HELLO_'+mode.toUpperCase()+'_READY');
  if(mode!=='reconcile')await page.getByRole('button',{name:'Verify with Windows Hello',exact:true}).click();

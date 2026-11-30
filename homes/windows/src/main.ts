@@ -1,4 +1,4 @@
-import {app,BrowserWindow,ipcMain,protocol,session,dialog,type IpcMainInvokeEvent} from 'electron';
+import {app,BrowserWindow,ipcMain,protocol,session,dialog,Menu,type MenuItemConstructorOptions,type IpcMainInvokeEvent} from 'electron';
 import {readFileSync,writeFileSync,mkdirSync,existsSync,openSync,fsyncSync,closeSync,renameSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {randomUUID} from 'node:crypto';
@@ -29,6 +29,14 @@ app.setPath('userData',guardedRoot(join(root,'home','chromium')));
 app.setPath('crashDumps',join(root,'logs','crashes'));
 if(!app.requestSingleInstanceLock()){app.quit();}else{
 let window:BrowserWindow|null=null;
+const titleBar={color:'#15151b',symbolColor:'#eeeef5',height:44};
+function windowCommands():MenuItemConstructorOptions[]{return [
+ {label:'Edit',submenu:[{role:'undo'},{role:'redo'},{type:'separator'},{role:'cut'},{role:'copy'},{role:'paste'},{role:'delete'},{role:'selectAll'}]},
+ {role:'zoomIn'},{role:'zoomOut'},{role:'resetZoom'},
+ {type:'separator'},{role:'togglefullscreen'},{role:'minimize'},{role:'close'}
+];}
+let appMenuOpen=false;
+
 const coreDirectory=resolve(process.resourcesPath,'../../core');
 checkHelper(join(coreDirectory,'aether-local.exe'),__HELPER_SHA__);
 const broker=new Broker(root,coreDirectory);
@@ -65,6 +73,17 @@ handle('aether:enrollment:status',value=>{if(value!==undefined)throw Error('INVA
 handle('aether:enrollment:begin',value=>{if(value!==undefined||!enrollment)throw Error('ENROLLMENT_UNAVAILABLE');if(activation?.busy)throw Error('PROFILE_ACTIVATION_IN_PROGRESS');return enrollment.begin();});
 handle('aether:enrollment:cancel',value=>{if(value!==undefined||!enrollment)throw Error('ENROLLMENT_UNAVAILABLE');return enrollment.cancel();});
 handle('aether:enrollment:maintain',async value=>{if(value!==undefined||!enrollment)throw Error('ENROLLMENT_UNAVAILABLE');const choice=await dialog.showSaveDialog(window!,{title:'Export enrollment history before maintenance',defaultPath:'Aether-enrollment-history.json',filters:[{name:'Enrollment metadata',extensions:['json']}]});if(choice.canceled||!choice.filePath)return enrollment.view();await enrollment.maintain(choice.filePath);broker.close();await broker.connect(false);return enrollment.view();});
+// Fixed native menu at the left of the caption; no renderer-supplied commands, labels or coordinates.
+handle('aether:window-menu',value=>{
+ if(value!==undefined||!window)throw Error('INVALID_PAYLOAD');
+ if(appMenuOpen)return;
+ const target=window;
+ appMenuOpen=true;
+ return new Promise<void>((done,reject)=>{
+  try{Menu.buildFromTemplate(windowCommands()).popup({window:target,x:8,y:titleBar.height,callback:()=>{appMenuOpen=false;done();}});}
+  catch(error){appMenuOpen=false;reject(error);}
+ });
+});
 handle('aether:appearance:get',value=>{if(value!==undefined)throw Error('INVALID_PAYLOAD');return preferences;});
 handle('aether:appearance:set',value=>{if(!valid(value))throw Error('INVALID_APPEARANCE');mkdirSync(join(root,'home'),{recursive:true});const pending=prefs+'.'+randomUUID()+'.pending';const fd=openSync(pending,'wx');try{writeFileSync(fd,JSON.stringify(value));fsyncSync(fd);}finally{closeSync(fd);}renameSync(pending,prefs);preferences={...value};return preferences;});
 app.on('second-instance',()=>{window?.restore();window?.focus();});
@@ -78,10 +97,41 @@ app.whenReady().then(async()=>{
  session.defaultSession.setPermissionCheckHandler(()=>false);
  session.defaultSession.on('will-download',event=>event.preventDefault());
  session.defaultSession.webRequest.onBeforeRequest((details,callback)=>callback({cancel:!details.url.startsWith('aether://home/')}));
- window=new BrowserWindow({width:1360,height:900,minWidth:980,minHeight:650,title:fixture?'Aether — Synthetic qualification':'Aether — Selene’s Home',backgroundColor:'#101014',show:false,webPreferences:{preload:join(__dirname,'preload.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false,nodeIntegrationInSubFrames:false,webSecurity:true,allowRunningInsecureContent:false,webviewTag:false,devTools:!!fixture,backgroundThrottling:true}});
+ Menu.setApplicationMenu(null);
+ window=new BrowserWindow({titleBarStyle:'hidden',titleBarOverlay:titleBar,width:1360,height:900,minWidth:980,minHeight:650,title:fixture?'Aether — Synthetic qualification':'Aether — Selene’s Home',backgroundColor:'#101014',show:false,webPreferences:{preload:join(__dirname,'preload.cjs'),sandbox:true,contextIsolation:true,nodeIntegration:false,nodeIntegrationInSubFrames:false,webSecurity:true,allowRunningInsecureContent:false,webviewTag:false,devTools:!!fixture,backgroundThrottling:true}});
  window.webContents.setWindowOpenHandler(()=>({action:'deny'}));window.webContents.on('will-navigate',event=>event.preventDefault());window.webContents.on('will-attach-webview',event=>event.preventDefault());
  const activityChanged=()=>window?.webContents.send('aether:activity',active());
  window.on('focus',activityChanged).on('blur',activityChanged).on('minimize',activityChanged).on('restore',activityChanged).on('show',activityChanged).on('hide',activityChanged);
+ // No hidden menu or global shortcuts: handle only the former local accelerators.
+ const captionWindow=window,content=captionWindow.webContents;
+ captionWindow.removeMenu();
+ content.on('before-input-event',(event,input)=>{
+  if(input.type!=='keyDown'||input.alt||input.meta||input.isComposing||appMenuOpen)return;
+  const key=input.key.toLowerCase();
+  if(!input.control&&!input.shift&&key==='f11'){
+   event.preventDefault();if(!input.isAutoRepeat)captionWindow.setFullScreen(!captionWindow.isFullScreen());return;
+  }
+  if(!input.control)return;
+  switch(key){
+   case '-':case '_':case '+':case '=':case '0':{
+    if(key==='0'&&input.shift)return;
+    event.preventDefault();
+    const step=key==='-'||key==='_'?-.5:.5;
+    content.setZoomLevel(key==='0'?0:Math.max(-4,Math.min(6,content.getZoomLevel()+step)));return;
+   }
+   case 'z':event.preventDefault();input.shift?content.redo():content.undo();return;
+   default:if(input.shift)return;
+  }
+  switch(key){
+   case 'y':event.preventDefault();content.redo();return;
+   case 'x':event.preventDefault();content.cut();return;
+   case 'c':event.preventDefault();content.copy();return;
+   case 'v':event.preventDefault();content.paste();return;
+   case 'a':event.preventDefault();content.selectAll();return;
+   case 'm':event.preventDefault();if(!input.isAutoRepeat)captionWindow.minimize();return;
+   case 'w':event.preventDefault();if(!input.isAutoRepeat)captionWindow.close();return;
+  }
+ });
  window.once('ready-to-show',()=>window?.show());window.on('closed',()=>{enrollment?.cancel();activation?.cancel();void operations?.close();window=null;broker.close();});await window.loadURL('aether://home/index.html');
  if(available()&&existsSync(join(root,'security','credentials.dpapi')))await broker.connect(false);
 }).catch(()=>{dialog.showErrorBox('Aether could not start','Secure Home initialization failed. Existing data has been preserved.');app.exit(2);});
