@@ -56,9 +56,36 @@ function verify(pkg) {
         'core/core.cjs', 'core/node.exe', 'core/aether-local.exe', 'core/stop-enrollment-core.ps1']) assert.ok(expected[path]);
     return expected;
 }
-function compatible(previous, candidate) {
-    const coreFiles = rows => Object.entries(rows).filter(([name]) => name.startsWith('core/'));
-    assert.deepEqual(coreFiles(candidate), coreFiles(previous), 'Core compatibility requires separate qualification');
+function compatible(previous, candidate, maintain, from, target) {
+    const coreFiles = rows => Object.fromEntries(Object.entries(rows).filter(([name]) => name.startsWith('core/')));
+    if (!maintain) {
+        assert.deepEqual(coreFiles(candidate), coreFiles(previous), 'Core compatibility requires separate qualification');
+        return;
+    }
+    for (const pkg of [from, target]) assert.ok([0, 5].includes(pkg.conversationSchema), 'Unsupported conversation package profile');
+    const allowed = new Set(['core/core.cjs','core/operations-worker.cjs','core/DEPENDENCY-NOTICES.txt',
+        'core/conversation-worker.cjs','core/conversation-sqlite.node']);
+    for (const name of new Set([...Object.keys(coreFiles(previous)), ...Object.keys(coreFiles(candidate))])) {
+        if (!allowed.has(name)) assert.equal(previous[name], candidate[name], 'Unqualified Core component change: ' + name);
+    }
+    for (const [pkg,pins] of [[from,previous],[target,candidate]]) {
+        for (const name of ['core/conversation-worker.cjs','core/conversation-sqlite.node']) {
+            assert.equal(typeof pins[name] === 'string', pkg.conversationSchema === 5, 'Conversation package declaration mismatch');
+        }
+    }
+    if(from.conversationSchema===5&&target.conversationSchema===5)
+        assert.equal(previous['core/conversation-sqlite.node'],candidate['core/conversation-sqlite.node'],'Unqualified SQLite binding change');
+    assert.ok(from.conversationSchema === 5 || target.conversationSchema === 5, 'Conversation maintenance requires a qualified schema reader');
+}
+function reviewedPrevious(current,config) {
+    const recorded=current.package;
+    const reviewed=config.previous;
+    if (!recorded || config.allowCoreUpgrade!==true || recorded.conversationSchema!==undefined)
+        return recorded??reviewed;
+    // Older launch records pin every package file but predate the schema declaration.
+    assert.ok(reviewed&&normalize(reviewed.directory)===normalize(recorded.directory),'Legacy package review is required');
+    assert.deepEqual(verify(reviewed),verify(recorded),'Legacy package review must match the pinned active inventory');
+    return {...recorded,conversationSchema:reviewed.conversationSchema};
 }
 function safeEnvironment(root) {
     const env = { ...process.env, LOCALAPPDATA: dirname(root), TEMP: join(root, 'cache/tmp'), TMP: join(root, 'cache/tmp') };
@@ -75,18 +102,19 @@ function windowAction(action, pkg, root, child) {
     assert.equal(r.status, 0, r.stderr || String(r.error));
     assert.equal(r.stdout.trim(), action === 'close' ? 'CLOSED' : 'VISIBLE');
 }
-async function library(out, pkg) {
+async function library(out, pkg, maintain) {
     const require = createRequire(join(workspace, 'homes/windows/package.json'));
     process.env.ESBUILD_BINARY_PATH = join(workspace, 'homes/windows/node_modules/@esbuild/win32-x64/esbuild.exe');
     const output = join(out, 'deployment-library.cjs');
     await require('esbuild').build({
         stdin: { contents: ['trust', 'enrollment', 'enrollment-store', 'safety-store']
-            .map(name => "export * from './homes/windows/src/" + name + ".ts';").join('\n'), resolveDir: workspace },
+            .map(name => "export * from './homes/windows/src/" + name + ".ts';").join('\n')+
+            (maintain?"\nexport * from './src/conversations/maintenance.ts';":""), resolveDir: workspace },
         bundle: true, platform: 'node', format: 'cjs', outfile: output, logLevel: 'warning'
     });
     return require(output);
 }
-function capture(root, pkg, lib) {
+function capture(root, pkg, lib, maintain = false) {
     const store = new lib.EnrollmentStore(root, helper(pkg));
     const trust = store.read();
     assert.ok(trust.state.version === 3 && !trust.state.revoked);
@@ -98,6 +126,8 @@ function capture(root, pkg, lib) {
         if (!fs.existsSync(join(root, name))) continue;
         for (const file of files(join(root, name), root, path => path === 'home/chromium')) {
             if (['security/controls/boot.dpapi', 'logs/operational-audit/tail.json'].includes(file)) continue;
+            if (/^logs\/operational-audit\/tail-[1-9][0-9]*\.commit$/.test(file)) continue;
+            if (maintain && /^data\/conversations\.sqlite(?:-(?:wal|shm|journal))?$/.test(file)) continue;
             const p = join(root, file);
             if (file.startsWith('logs/') && file.endsWith('.jsonl')) {
                 history[file] = { bytes: fs.statSync(p).size, sha256: hash(p) };
@@ -107,13 +137,49 @@ function capture(root, pkg, lib) {
     return { trust, identities: [c.installationId, c.ownerId, c.assistantId, c.core.fingerprint, c.home.fingerprint],
         safety, immutable, history };
 }
-function preserve(root, before, after) {
-    for (const key of ['trust', 'identities', 'safety', 'immutable']) assert.deepEqual(after[key], before[key], key + ' preservation');
+function preserve(root, before, after, snapshotId) {
+    for (const key of ['trust', 'identities', 'safety']) assert.deepEqual(after[key], before[key], key + ' preservation');
+    for (const [file,hash] of Object.entries(before.immutable)) assert.equal(after.immutable[file], hash, 'Existing file changed: ' + file);
+    for (const file of Object.keys(after.immutable)) {
+        if (Object.hasOwn(before.immutable,file)) continue;
+        const prefix='snapshots/conversation-backups/'+snapshotId;
+        assert.ok(snapshotId&&(file.startsWith(prefix+'.object/')||file===prefix+'.commit.json'||file===prefix+'.commit.tmp'), 'Unexpected new file: '+file);
+    }
     for (const [file, prior] of Object.entries(before.history)) {
         const bytes = fs.readFileSync(join(root, file));
         assert.ok(bytes.length >= prior.bytes, 'Audit file shortened');
         assert.equal(digest(bytes.subarray(0, prior.bytes)), prior.sha256, 'Audit prefix changed');
     }
+}
+function preserveDatabase(before, after) {
+    if (!before) {
+        if (after) {
+            const empty=digest(Buffer.alloc(0));
+            assert.ok(Object.entries(after.tables).every(([table,hash])=>table==='conversation_installation'||hash===empty), 'Unexpected conversation data');
+        }
+        return;
+    }
+    assert.ok(after && after.version >= before.version, 'Conversation database missing or downgraded');
+    for (const [table,hash] of Object.entries(before.tables)) assert.equal(after.tables[table],hash,'Conversation rows changed: '+table);
+}
+function syncLegacyWitness(root,pkg,lib) {
+    const directory=join(root,'logs/operational-audit');
+    if (!fs.existsSync(directory)) return;
+    const committed=fs.readdirSync(directory).filter(name=>/^tail-[1-9][0-9]*\.commit$/.test(name));
+    if(!committed.length)return;
+    const key=lib.native(helper(pkg),'unprotect',fs.readFileSync(join(directory,'integrity.dpapi')));
+    try{
+        const verify=(file)=>{
+            const value=read(join(directory,file)),{mac,...body}=value;
+            assert.equal(mac,createHmac('sha256',key).update(JSON.stringify(body)).digest('hex'),'Invalid audit witness');
+            assert.ok(body.version===3&&Number.isSafeInteger(body.through)&&/^[0-9a-f]{64}$/.test(body.last));
+            if(file!=='tail.json')assert.equal(file,'tail-'+body.through+'.commit');
+            return value;
+        };
+        const newest=committed.map(verify).sort((a,b)=>b.through-a.through)[0];
+        const legacy=join(directory,'tail.json');
+        if(!fs.existsSync(legacy)||verify('tail.json').through<newest.through)replace(legacy,newest);
+    }finally{key.fill(0);}
 }
 async function stop(root, pkg, lib, pins) {
     verify(pkg);
@@ -203,7 +269,7 @@ export async function deploy(config, action, hook = () => {}) {
             assert.ok([tx.from, tx.target].some(p => normalize(exe(p)) === normalize(current.executable)), 'Unrecognized active launch record');
         } else {
             assert.ok(!fs.existsSync(journal), 'An interrupted update requires recovery');
-            const from = action === 'rollback' ? current.package : (current.package ?? config.previous);
+            const from = action === 'rollback' ? current.package : reviewedPrevious(current,config);
             const source = action === 'rollback' ? current.rollback : config.candidate;
             const fromPins = verify(from);
             const toPins = verify(source);
@@ -211,7 +277,7 @@ export async function deploy(config, action, hook = () => {}) {
             assert.equal(normalize(core(from)), normalize(current.coreDirectory));
             assert.equal(hash(exe(from)), current.exeSha256);
             assert.equal(hash(asar(from)), current.asarSha256);
-            compatible(fromPins, toPins);
+            compatible(fromPins, toPins, config.allowCoreUpgrade === true, from, source);
             const target = action === 'rollback' ? source : { ...source, directory: fs.mkdtempSync(join(config.retention, 'profile3-')) };
             if (action !== 'rollback') {
                 for (const dir of ['Aether-win32-x64', 'core']) fs.cpSync(join(source.directory, dir),
@@ -219,31 +285,68 @@ export async function deploy(config, action, hook = () => {}) {
             }
             verify(target);
             fs.copyFileSync(config.pointer, join(out, 'previous-launch.json'), fs.constants.COPYFILE_EXCL);
-            tx = { root, from, target, action };
+            tx = { root, from, target, action, maintain: config.allowCoreUpgrade === true };
         }
         const { from, target } = tx;
         const fromPins = verify(from);
         const targetPins = verify(target);
-        compatible(fromPins, targetPins);
-        const lib = await library(out, from);
+        const maintain=tx.maintain===true;
+        compatible(fromPins, targetPins, maintain, from, target);
+        const lib = await library(out, from, maintain);
         const selected = action === 'recover' && normalize(current.executable) === normalize(exe(from)) ? from : target;
-        const before = action === 'recover' ? tx.before : capture(root, from, lib);
+        const before = action === 'recover' ? tx.before : capture(root, from, lib, maintain);
         const checkpoint = phase => {
             replace(journal, { ...tx, before, phase });
             hook(phase);
         };
         if (action === 'recover') {
-            preserve(root, before, capture(root, selected, lib));
+            preserve(root, before, capture(root, selected, lib, maintain),tx.snapshotId);
             await stop(root, target, lib, targetPins);
         } else checkpoint('prepared');
         await stop(root, from, lib, fromPins);
         checkpoint('quiesced');
-        preserve(root, before, capture(root, selected, lib));
+        preserve(root, before, capture(root, selected, lib, maintain),tx.snapshotId);
+        let proof;
+        let inspect;
+        if (maintain) {
+            const [installationId,ownerId,assistantId]=before.identities;
+            const identity={installationId,ownerId,assistantId};
+            const native=join(core(from.conversationSchema===5?from:target),'conversation-sqlite.node');
+            inspect=()=>lib.inspectManagedConversation(root,identity,native);
+            proof=inspect();
+            assert.ok(!proof?.running, 'Uncertain active generation requires reconciliation before maintenance');
+            if (Object.hasOwn(tx,'conversationBaseline')) preserveDatabase(tx.conversationBaseline,proof);
+            else {
+                tx.conversationBaseline=proof;
+                checkpoint('database-baseline');
+            }
+            if (selected.conversationSchema===5&&proof?.version!==5) {
+                if(proof) {
+                    assert.ok(!tx.snapshotId,'A previous snapshot attempt requires operator reconciliation');
+                    tx.snapshotId=randomUUID();
+                    checkpoint('snapshot-planned');
+                    await lib.snapshotManagedConversation(root,identity,native,tx.snapshotId);
+                }
+                checkpoint('migration-ready');
+                proof=lib.migrateManagedConversation(root,identity,native);
+                preserveDatabase(tx.conversationBaseline,proof);
+                checkpoint('migrated');
+            }
+            if (selected.conversationSchema===0) syncLegacyWitness(root,selected,lib);
+        }
         const auth = await launch(root, selected, out, lib, before, checkpoint);
-        preserve(root, before, capture(root, selected, lib));
+        if(maintain) {
+            const pins=selected===from?fromPins:targetPins;
+            await stop(root,selected,lib,pins);
+            assert.deepEqual(inspect(),proof,'Conversation data changed during authenticated startup');
+            const secondBaseline=capture(root,selected,lib,maintain);
+            await launch(root,selected,out,lib,secondBaseline,checkpoint);
+        }
+        preserve(root, before, capture(root, selected, lib, maintain),tx.snapshotId);
         verify(selected);
         const result = { action, ...auth, profile: 3, paused: before.safety.state.paused,
-            restrictionsPreserved: true, identityAndTrustPreserved: true, priorAuditPreserved: true };
+            restrictionsPreserved: true, identityAndTrustPreserved: true, priorAuditPreserved: true,
+            ...(maintain?{conversationSchema:proof?.version??null,conversationRowsPreserved:true,snapshotId:tx.snapshotId??null}:{}) };
         const verification = join(out, 'verified.json');
         freshFile(verification, result);
         if (action !== 'recover') {

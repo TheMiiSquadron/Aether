@@ -22,5 +22,9 @@ contextBridge.exposeInMainWorld('aether',Object.freeze({
  disconnect:(...args:unknown[])=>empty('aether:disconnect',args),
  revoke:(...args:unknown[])=>empty('aether:revoke',args),
  getAppearance:(...args:unknown[])=>empty('aether:appearance:get',args),
+ conversation:(operation:unknown,payload:unknown,...args:unknown[])=>{
+  if(args.length||typeof operation!=='string'||operation.length>40||!payload||typeof payload!=='object'||Array.isArray(payload))return Promise.reject(Error('INVALID_PAYLOAD'));
+  return ipcRenderer.invoke('aether:conversation',{operation,payload});
+ },
  setAppearance:(...args:unknown[])=>{const v=args[0];if(args.length!==1||!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).length!==4||JSON.stringify(v).length>256)return Promise.reject(Error('INVALID_APPEARANCE'));return ipcRenderer.invoke('aether:appearance:set',v);},
 }));

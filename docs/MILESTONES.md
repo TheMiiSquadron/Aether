@@ -1,17 +1,17 @@
 # Application milestone status
 
-**M1-B is complete.** The consolidated Home refinements and same-profile deployment tooling follow the foundation checkpoint `016fa811e2198c9e1ede879b8c2d0b359181571b`. The refined production Home is installed and verified on NOVA under security profile 3, with durable Pause preserved. M1-C is pending conversation design and architectural discussion.
+**M1-B and M1-C are complete.** The frozen Windows Home and Core passed [consolidated M1-C qualification](M1-C-PERSISTENCE.md#consolidated-m1-c-qualification) and [installation verification on NOVA](M1-C-PERSISTENCE.md#production-installation-on-nova). This source checkpoint includes the qualified implementation. M1-D remains pending.
 
-November 29, 2026 — NOVA / America/Chicago.
+November 30, 2026 — NOVA / America/Chicago.
 
 | Milestone | Current state | Basis |
 | --- | --- | --- |
 | M0 Foundation and qualification harness | **Verified and Complete** | All twelve original gates passed; final strict typecheck/build and 180/180 regressions; Alex's conditional closure authorization satisfied |
-| M1 Selene talks and remembers | **Active; M1-B complete and published; M1-C pending and held** | Secure Home/Core integration, fresh enrollment, operational reliability and supported profile activation qualified and accepted; published baseline `016fa811` |
+| M1 Selene talks and remembers | **Active; M1-C complete** | Conversation Home, authenticated Link, synthetic recovery, restricted review snapshots and the Core-changing update passed isolated qualification. The installed package, authenticated startup and preservation checks passed. Message submission, inference, automatic titles and memory remain unavailable. |
 
-M1 is Active. Alex accepted the completed M1-B foundation, the scoped Home qualification, the same-profile installation and this publication. M1-C remains held pending separate authorization. See [qualification and limits](M0-QUALIFICATION.md), [persistence architecture](persistence.md) and [M1 preparation outcome](M1-PREPARATION.md). Earlier deployment and publication holds below describe their historical checkpoints.
+M1 is Active. Alex accepted the completed M1-B foundation, scoped Home qualification, same-profile installation and publication. Alex later authorized M1-C domain contracts, persistence and isolated qualification. See [qualification and limits](M0-QUALIFICATION.md), [persistence architecture](persistence.md) and [M1 preparation outcome](M1-PREPARATION.md). Earlier deployment, milestone and publication holds below describe their historical checkpoints.
 
-This application status record supersedes dated inactive/partial M0 statements in historical handoff and evidence records. It does not modify accepted planning requirements, roadmap sequencing, deferrals or the canonical planning package. Alex authorized bounded M1 dependency/native preparation and M1-B conditional on preparation succeeding without unresolved material blockers. That condition was satisfied under Alex’s accepted SDK deferral. M1-B is implemented and its scoped checks passed; see [qualification](M1-B-QUALIFICATION.md). Model startup, M1-C onward, commits and pushes remain unauthorized.
+This application status record supersedes dated inactive/partial M0 statements in historical handoff and evidence records. Accepted planning requirements, roadmap sequencing and deferrals still govern implementation. Alex authorized bounded M1 dependency/native preparation and M1-B conditional on preparation succeeding without unresolved material blockers. That condition was satisfied under Alex’s accepted SDK deferral. M1-B is implemented and its scoped checks passed. See [qualification](M1-B-QUALIFICATION.md). Production model startup and M1-D remain outside the completed scope.
 
 
 ## M1-B fresh-enrollment follow-up

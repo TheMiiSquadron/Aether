@@ -9,6 +9,7 @@ import {OperationsController} from './operations.js';
 import {EnrollmentStore} from './enrollment-store.js';
 import {EnrollmentController,nativeVerifier,ownerSid,quiesceCore} from './enrollment.js';
 import {plain,keys,guardedRoot,checkHelper} from './trust.js';
+import {isConversationOperation} from '../../../src/conversations/link.js';
 declare const __QUALIFICATION_ROOT__:string;
 declare const __ENROLLMENT_ENABLED__:boolean;
 declare const __EXISTING_INSTALLATION_ONLY__:boolean;
@@ -61,6 +62,19 @@ handle('aether:connect',value=>{requireActivation();if(value!==undefined)throw E
 handle('aether:status',value=>{if(value!==undefined)throw Error('INVALID_PAYLOAD');if(!available())return{...broker.view(),state:'error',message:activation?.view().message};return broker.status();});
 handle('aether:renew',value=>{requireActivation();if(value!==undefined)throw Error('INVALID_PAYLOAD');return broker.renew();});
 handle('aether:disconnect',value=>{if(value!==undefined)throw Error('INVALID_PAYLOAD');broker.close();return broker.view();});
+handle('aether:conversation',async value=>{
+ requireActivation();
+ if(!plain(value)||!keys(value,['operation','payload'])||typeof value.operation!=='string'||
+    !isConversationOperation(value.operation)||value.operation==='conversation.create'||!plain(value.payload)||
+    Buffer.byteLength(JSON.stringify(value))>60*1024)throw Error('INVALID_PAYLOAD');
+ if(broker.view().state!=='connected'||!broker.view().conversationLink)throw Error('CONVERSATION_UNAVAILABLE');
+ if(value.operation==='conversation.delete'){
+  const choice=await dialog.showMessageBox(window!,{type:'warning',buttons:['Cancel','Move to Trash'],defaultId:0,cancelId:0,
+   message:'Move this conversation to Trash?',detail:'It will be removed from conversation lists and search.'});
+  if(choice.response!==1)return {cancelled:true};
+ }
+ return broker.request(value.operation,value.payload);
+});
 handle('aether:revoke',async value=>{if(value!==undefined||!operations&&broker.view().state!=='connected')throw Error('AUTHORIZATION_DENIED');const choice=await dialog.showMessageBox(window!,{type:'warning',buttons:['Keep trust','Revoke local trust'],defaultId:0,cancelId:0,message:'Revoke this Home’s local trust?',detail:'Secure renewal and reconnection will stop. Fresh enrollment approval will be required.'});if(choice.response!==1)return broker.view();if(operations){await operations.revoke();broker.close();return broker.connect(false);}if(enrollment?.store.managed()){broker.close();await enrollment.revoke();return broker.connect(false);}return broker.revoke();});
 handle('aether:operations:status',value=>{if(value!==undefined)throw Error('INVALID_PAYLOAD');return activationStatus();});
 for(const action of ['pause','stop','lockdown'] as const)handle('aether:safety:'+action,value=>{if(value!==undefined||!operations)throw Error('SAFETY_CONTROL_UNAVAILABLE');return operations.restrict(action);});

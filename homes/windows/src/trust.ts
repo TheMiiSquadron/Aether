@@ -32,7 +32,23 @@ export function helperChild(helper:string,mode:'server'|'client'|'lock',id:strin
 export function ready(c:ChildProcessWithoutNullStreams,stream:'stdout'|'stderr'):Promise<void>{return new Promise((yes,no)=>{let text='';const timer=setTimeout(()=>{c.kill();no(fault('HELPER_START_DEADLINE'));},5000);const done=(error?:Error)=>{clearTimeout(timer);c[stream].off('data',data);c.off('exit',exited);error?no(error):yes();};const data=(b:Buffer)=>{text+=b.toString();if(/^READY\r?\n/.test(text))done();else if(text.length>256)done(fault('INVALID_HELPER_RESPONSE'));};const exited=()=>done(fault('HELPER_START_FAILED'));c[stream].on('data',data);c.once('exit',exited);c.once('error',()=>done(fault('HELPER_START_FAILED')));});}
 export function pipeStream(c:ChildProcessWithoutNullStreams):Duplex {const stream=Duplex.from({readable:c.stdout,writable:c.stdin});stream.on('error',()=>{});c.once('exit',()=>stream.destroy());c.stderr.on('data',()=>{});stream.once('close',()=>c.kill());return stream;}
 export function clientTLS(helper:string,id:string,c:Credentials):Promise<tls.TLSSocket>{const child=helperChild(helper,'client',id);const socket=tls.connect({socket:pipeStream(child),cert:c.home.cert,key:c.home.key,ca:[c.core.cert],servername:'Aether-Core',minVersion:'TLSv1.3',maxVersion:'TLSv1.3',rejectUnauthorized:true});return new Promise((yes,no)=>{const timer=setTimeout(()=>{socket.destroy();no(fault('HANDSHAKE_DEADLINE'));},5000);socket.on('error',()=>{clearTimeout(timer);no(fault('AUTHENTICATION_FAILED'));});socket.once('secureConnect',()=>{clearTimeout(timer);if(!socket.authorized||socket.getPeerCertificate().fingerprint256!==c.core.fingerprint){socket.destroy();no(fault('AUTHENTICATION_FAILED'));}else yes(socket);});});}
-export function receive(socket:tls.TLSSocket,callback:(value:unknown)=>void):void{let buffer=Buffer.alloc(0);socket.on('data',(bytes:Buffer)=>{buffer=Buffer.concat([buffer,bytes]);if(buffer.length>FRAME_LIMIT){socket.destroy(fault('OPERATION_LIMIT_EXCEEDED'));return;}let i:number;while((i=buffer.indexOf(10))>=0){const frame=buffer.subarray(0,i);buffer=buffer.subarray(i+1);try{callback(JSON.parse(frame.toString('utf8')));}catch{socket.destroy(fault('INVALID_FRAME'));return;}}});socket.on('error',()=>{});}
+export function receive(socket:tls.TLSSocket,callback:(value:unknown)=>void):void{
+ let buffer=Buffer.alloc(0);
+ const decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
+ socket.on('data',(bytes:Buffer)=>{
+  let offset=0;
+  while(offset<bytes.length){
+   const newline=bytes.indexOf(10,offset),end=newline<0?bytes.length:newline;
+   if(buffer.length+end-offset>=FRAME_LIMIT){socket.destroy(fault('OPERATION_LIMIT_EXCEEDED'));return;}
+   const part=bytes.subarray(offset,end);
+   if(newline<0){buffer=Buffer.concat([buffer,part]);return;}
+   try{callback(JSON.parse(decoder.decode(buffer.length?Buffer.concat([buffer,part]):part)));}
+   catch{socket.destroy(fault('INVALID_FRAME'));return;}
+   buffer=Buffer.alloc(0);offset=end+1;
+  }
+ });
+ socket.on('error',()=>{});
+}
 export function send(socket:tls.TLSSocket,value:unknown):void{const line=Buffer.from(JSON.stringify(value)+'\n');if(line.length>FRAME_LIMIT)throw fault('OPERATION_LIMIT_EXCEEDED');if(socket.writableLength>FRAME_LIMIT*2)throw fault('BACKPRESSURE_LIMIT');socket.write(line);}
 export function nonce():string{return randomBytes(32).toString('hex');}
 

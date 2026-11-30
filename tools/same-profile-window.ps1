@@ -28,9 +28,11 @@ do {
     $handle = $process.MainWindowHandle
     if ($handle -ne [IntPtr]::Zero) {
         $element = [Windows.Automation.AutomationElement]::FromHandle($handle)
-        $condition = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty,'A place for our conversations.')
-        $heading = $element.FindFirst([Windows.Automation.TreeScope]::Descendants,$condition)
-        if ($heading -and -not $heading.Current.IsOffscreen) { 'VISIBLE'; exit 0 }
+        foreach($title in @('A place for our conversations.',('What'+[char]0x2019+'s on your mind?'))) {
+            $condition = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty,$title)
+            $heading = $element.FindFirst([Windows.Automation.TreeScope]::Descendants,$condition)
+            if ($heading -and -not $heading.Current.IsOffscreen) { 'VISIBLE'; exit 0 }
+        }
     }
     Start-Sleep -Milliseconds 50
 } while ($clock.ElapsedMilliseconds -lt 5000)

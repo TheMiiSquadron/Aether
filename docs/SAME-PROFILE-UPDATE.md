@@ -1,6 +1,6 @@
 # Same-profile Home updates on NOVA
 
-This procedure switches a qualified Windows Home package on an existing, enrolled profile-3 installation. The candidate and rollback package must use the same byte-for-byte Core, helper and runtime files. That is the compatibility boundary qualified here. A future Core change needs its own compatibility, state migration and rollback evidence before using an expanded procedure.
+This procedure switches a qualified Windows Home package on an existing, enrolled profile-3 installation. Ordinary Home updates require identical Core, helper and runtime files. The qualified M1-C extension admits a reviewed Core and schema change under the narrower rules below.
 
 ## Prepare the deployment
 
@@ -37,3 +37,13 @@ If the journal exists, use the same configuration with the `recover` action. For
 ```
 
 The procedure compares application data, preferences, managed trust and enrollment files, durable safety state, snapshots, and retained audit prefixes. Chromium's live profile directory remains in place outside byte-for-byte comparison. The Core boot fence, audit append position, runtime files and caches can change during ordinary startup. The operator must review any preservation failure before retrying. Process interruption is the tested recovery model. Physical power-loss durability and other machines or filesystem profiles need separate qualification.
+
+## Qualified M1-C Core and conversation schema extension
+
+Use the same commands with the private configuration's `allowCoreUpgrade` set to true. Both pinned package descriptors must declare `conversationSchema` as 0 for the qualified legacy Home that leaves the conversation database alone, or 5 for the qualified reader and writer. The updater admits the reviewed Core entry point, audit worker, conversation worker, first SQLite binding addition and notices. It requires byte-identical helpers and runtime, and the same SQLite binding when both packages contain one. A package with a different conversation schema is outside this updater profile.
+
+For an older launch record without a conversation schema declaration, supply the reviewed prior descriptor as `previous`. The updater accepts its declaration only when the directory and entire pinned inventory match the active package.
+
+After quiescing the verified Home and Core, the updater records table digests and schema version. It makes a restricted backup before a nonempty database migration and verifies preserved rows after the forward migration. It witnesses an authenticated startup, quiesces again to check the database, and starts the selected package again before publishing the launch record. Leave Home idle until the updater reports success. An active or uncertain migration precondition, integrity mismatch or unreviewed component change stops the transaction without resetting the store.
+
+Recovery and rollback keep the live database at its current version. A retained legacy Home can authenticate but has no conversation interface. Before launching it, the updater verifies and carries the latest signed audit witness into the legacy reader's format. It does not restore older security state or an older database. A deliberately interrupted snapshot leaves reviewable committed artifacts or inactive uncommitted files. An interrupted process's lock still requires exact process verification and manual reconciliation as above.

@@ -44,16 +44,27 @@ export class AuditStore{
    for(const f of c.files){if(!plain(f)||typeof f.name!=='string'||typeof f.sha256!=='string')throw Error('AUDIT_CONTINUITY_INVALID');const p=this.selectedPath(f.name);if(existsSync(p)){const b=readFileSync(p);if(hash(b)!==f.sha256||b.length!==f.bytes)throw Error('AUDIT_REMOVAL_RECONCILIATION_REQUIRED');unlinkSync(p);}}
   }
   this.sequence=this.checkpoint.through;this.previous=this.checkpoint.last;
-  const tail=existsSync(this.path('tail.json'))?this.verify(JSON.parse(readFileSync(this.path('tail.json'),'utf8'))):null;
-  if(tail&&(tail.version!==3||!Number.isSafeInteger(tail.through)||typeof tail.last!=='string'))throw Error('AUDIT_TAIL_INVALID');
-  let witnessed=!tail||tail.through===this.checkpoint.through&&tail.last===this.checkpoint.last;
+  const witnesses=new Map<number,string>();
+  const tailNames=readdirSync(this.directory).filter(name=>name==='tail.json'||/^tail-[1-9][0-9]*\.commit$/.test(name));
+  for(const name of tailNames){
+   const tail=this.verify(JSON.parse(readFileSync(this.path(name),'utf8')));
+   if(tail.version!==3||!Number.isSafeInteger(tail.through)||Number(tail.through)<0||
+      typeof tail.last!=='string'||!/^[0-9a-f]{64}$/.test(tail.last)||
+      name!=='tail.json'&&name!==`tail-${tail.through}.commit`)throw Error('AUDIT_TAIL_INVALID');
+   const through=Number(tail.through);
+   if(through===this.checkpoint.through&&tail.last!==this.checkpoint.last)throw Error('AUDIT_TAIL_INVALID');
+   if(through>this.checkpoint.through){
+    if(witnesses.has(through)&&witnesses.get(through)!==tail.last)throw Error('AUDIT_TAIL_INVALID');
+    witnesses.set(through,tail.last);
+   }
+  }
   const names=readdirSync(this.directory).filter(n=>/^\d{8}\.jsonl$/.test(n)).sort();const open=new Set<string>();
   for(const name of names){const bytes=readFileSync(this.path(name));if(bytes.length>this.target+OPERATIONS.recordBytes||bytes.length&&!bytes.toString().endsWith('\n'))throw Error('AUDIT_RECONCILIATION_REQUIRED');
    let first=0,last=0;for(const line of bytes.toString().split('\n').filter(Boolean)){if(Buffer.byteLength(line)>OPERATIONS.recordBytes)throw Error('AUDIT_RECORD_TOO_LARGE');const row=this.verify(JSON.parse(line));
     if(row.version!==3||!Number.isSafeInteger(row.sequence)||!plain(row.fields)||typeof row.kind!=='string')throw Error('AUDIT_RECORD_INVALID');
     const seq=Number(row.sequence);if(seq<=this.checkpoint.through)continue;
     if(seq!==this.sequence+1||row.previous!==this.previous)throw Error('AUDIT_CHAIN_INVALID');this.sequence=seq;this.previous=hash(line+'\n');first||=seq;last=seq;
-    if(tail&&seq===tail.through){if(this.previous!==tail.last)throw Error('AUDIT_TAIL_INVALID');witnessed=true;}
+    if(witnesses.has(seq)){if(this.previous!==witnesses.get(seq))throw Error('AUDIT_TAIL_INVALID');witnesses.delete(seq);}
     if(row.kind==='status-open'&&typeof row.fields.window==='string')open.add(row.fields.window);
     if(['status-summary','status-incomplete'].includes(row.kind)&&typeof row.fields.window==='string')open.delete(row.fields.window);
    }
@@ -61,7 +72,7 @@ export class AuditStore{
    else {if(name!==names.at(-1))throw Error('AUDIT_UNSEALED_PREFIX');this.active=name;}
    this.segment=Math.max(this.segment,Number(name.slice(0,8)));
   }
-  if(!witnessed)throw Error('AUDIT_TAIL_MISSING');this.recovered=[...open];
+  if(witnesses.size)throw Error('AUDIT_TAIL_MISSING');this.recovered=[...open];
  }
  recover(){for(const window of this.recovered)this.record('status-incomplete',{window,exactCountKnown:false,reason:'process-interruption'},true);this.recovered=[];}
  record(kind:string,fields:Record<string,string|number|boolean|null>,maintenance=false){
@@ -71,7 +82,21 @@ export class AuditStore{
   this.budget(row.length+2048,maintenance);if(this.active&&statSync(this.path(this.active)).size+row.length>this.target)this.seal();
   if(!this.active){this.segment++;if(this.segment>99999999)throw Error('AUDIT_SEGMENT_LIMIT');this.active=String(this.segment).padStart(8,'0')+'.jsonl';durable(this.path(this.active),Buffer.alloc(0));}
   const fd=openSync(this.path(this.active),'a');try{writeFileSync(fd,row);fsyncSync(fd);}finally{closeSync(fd);}this.sequence++;this.previous=hash(row);
-  const witness=this.signed({version:3,through:this.sequence,last:this.previous}),pending=this.path(randomUUID()+'.pending');durable(pending,witness);renameSync(pending,this.path('tail.json'));return this.sequence;
+  const witness=this.signed({version:3,through:this.sequence,last:this.previous});
+  const pending=this.path(randomUUID()+'.pending'),name=`tail-${this.sequence}.commit`;
+  durable(pending,witness);
+  try{linkSync(pending,this.path(name));}
+  catch{throw Error('AUDIT_WITNESS_PUBLICATION_FAILED');}
+  // A published witness is durable evidence. Best-effort retirement cannot undo it.
+  try{unlinkSync(pending);}catch{/* Retained bytes count toward the existing audit limit. */}
+  try{
+   for(const prior of readdirSync(this.directory)){
+    if(prior!==name&&/^tail-[1-9][0-9]*\.commit$/.test(prior)){
+     try{unlinkSync(this.path(prior));}catch{/* A shared handle may retain a superseded witness. */}
+    }
+   }
+  }catch{/* Witness is already committed. */}
+  return this.sequence;
  }
  status(boot:string,connection:string){const now=this.clock();if(this.window&&(now<this.window.start||now-this.window.start>=OPERATIONS.statusWindowMs||this.window.boot!==boot||this.window.connection!==connection))this.flush();
   if(!this.window){const id=randomUUID();this.record('status-open',{window:id,boot,connection});this.window={id,start:now,last:now,count:0,boot,connection};}

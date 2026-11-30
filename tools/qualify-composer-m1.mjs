@@ -28,7 +28,7 @@ try{
  assert.equal(await p.locator('.composer button').count(),1);
  assert.equal(await p.locator('#composer-availability').isVisible(),true);
  assert.equal(await p.locator('label[for="composer"]').evaluate(el=>el.getBoundingClientRect().height),1);
- assert.deepEqual(await p.evaluate(()=>Array.from(document.querySelectorAll('.sidebar-content > section'),el=>el.className)),['recents-section','pantheon-section']);
+ assert.deepEqual(await p.evaluate(()=>Array.from(document.querySelectorAll('.sidebar-content > section'),el=>el.className)),['pinned-section','recents-section','pantheon-section']);
  assert.equal(await p.getByRole('button',{name:'New Conversation - unavailable',exact:true}).isDisabled(),true);
  checks.push('No visible label, typing, sending, or filler buttons; accessible name and notice preserved; sidebar order retained');
 

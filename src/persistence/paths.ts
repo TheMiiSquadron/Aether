@@ -4,12 +4,13 @@ import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { fail } from "./protocol.js";
 
-const workspace = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
-export function fixtureRoot(input: string): string {
+export function fixtureRoot(input: string, profile: "m0-c" | "m1-c" = "m0-c"): string {
+  const workspace = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
   const root = resolve(input);
   const allowed = join(workspace, ".fixtures");
   const suffix = relative(allowed, root);
-  if (isAbsolute(suffix) || suffix.includes(sep) || !/^m0-c-[A-Za-z0-9-]+$/.test(suffix)) fail("INVALID_REQUEST");
+  if (isAbsolute(suffix) || suffix.includes(sep) || !suffix.startsWith(profile + "-") ||
+      !/^[A-Za-z0-9-]+$/.test(suffix.slice(profile.length + 1))) fail("INVALID_REQUEST");
   // Existing parents/root must be ordinary directories, never redirections.
   for (const part of [workspace, allowed, root]) {
     const stat = lstatSync(part);
