@@ -1,0 +1,8 @@
+import{createRequire}from'node:module';import{existsSync,lstatSync,readFileSync,writeFileSync,mkdirSync}from'node:fs';import{resolve,dirname,parse,join}from'node:path';import assert from'node:assert/strict';
+const require=createRequire(resolve('homes/windows/package.json')),{guardedRoot}=require(resolve('.cache/m1/operations-library.cjs'));
+const p=JSON.parse(readFileSync('.evidence/m1-b-cpu/latest-profile.json','utf8')),b=JSON.parse(readFileSync(p.manifest,'utf8')),target=join(b.qualificationRoot,'home','appearance.json');
+if(!target.toLowerCase().startsWith(resolve('.fixtures').toLowerCase()+'\\'))throw Error('Synthetic only');
+function priorGuard(root){const value=resolve(root);let p=value;while(p!==parse(p).root){if(existsSync(p)&&lstatSync(p).isSymbolicLink())throw Error('REDIRECTED_DATA_ROOT');p=dirname(p);}return value;}
+for(let i=0;i<100;i++){assert.equal(priorGuard(target),guardedRoot(target));}
+const results=[];for(let repetition=1;repetition<=3;repetition++)for(const[name,fn]of repetition%2?[['prior',priorGuard],['corrected',guardedRoot]]:[['corrected',guardedRoot],['prior',priorGuard]]){const start=performance.now();for(let i=0;i<1000;i++)assert.equal(fn(target),target);results.push({repetition,name,calls:1000,ms:performance.now()-start});}
+const evidence=resolve('.evidence/m1-b-cpu/guard-'+Date.now());mkdirSync(evidence,{recursive:true});writeFileSync(join(evidence,'results.json'),JSON.stringify({conditions:'Alternating prior exists+lstat and corrected lstat-only implementations; same synthetic path, warmed filesystem; diagnostic only, separate from idle qualification',results},null,2));console.log(JSON.stringify({evidence,results}));

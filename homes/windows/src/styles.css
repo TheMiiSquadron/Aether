@@ -5,3 +5,6 @@
 .navigation .participant.selected,.navigation .participant:not(:disabled):hover{background:#211f2d}.availability-note{margin-left:auto;font-size:9px!important;opacity:.8}.sidebar-collapsed .availability-note{display:none}
 .unavailable-mark{display:none}.sidebar-collapsed .participant{position:relative}.sidebar-collapsed .unavailable-mark{display:flex;position:absolute;right:3px;bottom:4px;width:11px;height:13px;color:#bbbccc;background:#15151b;border-radius:2px;padding:1px}.sidebar-collapsed .sidebar-toggle .nav-icon{transform:rotate(180deg)}
 .enrollment-recovery{margin:24px auto;max-width:760px;padding:20px;border:1px solid #393943;border-radius:14px;background:#1b1b24}.enrollment-recovery h2{font-size:18px}.enrollment-recovery p{font-size:13px;line-height:1.6;color:#c4c4d5}.enrollment-recovery>div{display:flex;flex-wrap:wrap;gap:8px}
+.priority-toolbar{position:sticky;top:0;z-index:5;display:flex;align-items:center;flex-wrap:wrap;gap:7px;padding:8px 20px;background:#15151bf2;border-bottom:1px solid #30303b}.priority-toolbar button{font-size:11px;padding:6px 11px}.priority-toolbar small{font-size:10px;flex-basis:100%}
+
+.home[data-active="false"],.home[data-active="false"] *,.home[data-active="false"] *::before,.home[data-active="false"] *::after{animation-play-state:paused!important;transition:none!important}

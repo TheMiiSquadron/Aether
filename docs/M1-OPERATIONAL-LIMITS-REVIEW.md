@@ -1,5 +1,9 @@
 # M1 operational limits — proposal for review
 
+**Subsequent approval, November 29, 2026:** the Founder approved the coordinated follow-up, refined the total allocation to 63.5 MiB ordinary + 256 KiB critical + 256 KiB enrollment, and approved portable owner-held-key encrypted exports. See [current implementation contract and qualification status](M1-B-OPERATIONS.md). The analysis below is preserved as the historical proposal; its “not implemented” statements describe that review date, not subsequent source work. At that proposal checkpoint, personal deployment and publication were held. The [later deployment and separate correction checkpoint](M1-B-OPERATIONS.md#independent-publication-corrections) supersede that historical status; publication remains held.
+
+**Subsequent CPU finding:** the historical minimized-polling description below relied on renderer visibility. On NOVA, a minimized Electron window was measured with document.hidden=false. The qualified candidate now uses trusted window lifecycle signals and suspends nonessential display work while minimized, hidden or unfocused; its unchanged resource limits passed three repeat pairs. See [focused correction and retained failures](M1-B-OPERATIONS.md#focused-idle-cpu-correction).
+
 November 29, 2026. Read-only analysis of the accepted M1-B implementation at `ef82e312e90cea467ec07fbe3b1c65ac8e6dd963`. **No limits, renewal, audit or revocation policy has been changed. M1-C remains held.** Estimates are calculations from the source and synthetic audit format, not a day-long usage observation.
 
 ## Current behavior and exhaustion

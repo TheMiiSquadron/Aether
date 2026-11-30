@@ -34,9 +34,17 @@ int wmain(int argc,wchar_t**argv){
   init_apartment(apartment_type::multi_threaded);
   if(argc==2&&wcscmp(argv[1],L"owner")==0){wprintf(L"%ls\n",sid().c_str());return 0;}
   if(argc==2&&wcscmp(argv[1],L"local-path")==0){auto path=line();if(path.size()<3||path[1]!=':'||path[2]!='\\')return 3;std::wstring drive(path.begin(),path.begin()+3);return GetDriveTypeW(drive.c_str())==DRIVE_FIXED?0:3;}
+  if(argc==2&&wcscmp(argv[1],L"show-recovery-key")==0){
+   const auto owner=line(),key=line();if(owner.empty()||owner.find_first_not_of("0123456789")!=std::string::npos||!hex(key))return 2;
+   HWND hwnd=reinterpret_cast<HWND>(static_cast<uintptr_t>(std::stoull(owner)));DWORD pid=0;GetWindowThreadProcessId(hwnd,&pid);
+   if(!IsWindow(hwnd)||pid!=parent()||GetForegroundWindow()!=hwnd)return 3;
+   std::wstring text=L"Keep this audit recovery key separately from the archive. Aether will not save it. Losing it makes the archive unreadable.\n\n"+std::wstring(key.begin(),key.end())+L"\n\nRecord the key securely, then choose OK to create the encrypted export. Cancel leaves audit history unchanged. You may use Ctrl+C to copy this dialog yourself.";
+   const int result=MessageBoxW(hwnd,text.c_str(),L"Aether audit recovery key",MB_OKCANCEL|MB_ICONWARNING|MB_DEFBUTTON2);
+   SecureZeroMemory(text.data(),text.size()*sizeof(wchar_t));puts(result==IDOK?"KEY_ACKNOWLEDGED":"CANCELLED");return 0;
+  }
   if(argc!=2||wcscmp(argv[1],L"verify"))return 2;
   const auto hwndText=line(),expected=line(),binding=line(),purpose=line();
-  if(hwndText.empty()||hwndText.find_first_not_of("0123456789")!=std::string::npos||!hex(binding)||(purpose!="enroll"&&purpose!="maintenance"))return 2;
+  if(hwndText.empty()||hwndText.find_first_not_of("0123456789")!=std::string::npos||!hex(binding)||(purpose!="enroll"&&purpose!="maintenance"&&purpose!="revoke"&&purpose!="resume"&&purpose!="audit-removal"&&purpose!="profile-activation"))return 2;
   HWND hwnd=reinterpret_cast<HWND>(static_cast<uintptr_t>(std::stoull(hwndText)));DWORD pid=0;GetWindowThreadProcessId(hwnd,&pid);
   if(!IsWindow(hwnd)||pid!=parent()||GetForegroundWindow()!=hwnd)return 3;
   std::wstring expectedWide(expected.begin(),expected.end());if(sid()!=expectedWide){puts("{\"result\":\"unauthorized-owner\"}");return 0;}
@@ -44,7 +52,8 @@ int wmain(int argc,wchar_t**argv){
   if(availability!=UserConsentVerifierAvailability::Available){puts("{\"result\":\"unavailable\"}");return 0;}
   auto factory=get_activation_factory<UserConsentVerifier,IUserConsentVerifierInterop>();
   Windows::Foundation::IAsyncOperation<UserConsentVerificationResult> operation{nullptr};
-  auto text=L"Aether: "+std::wstring(purpose=="enroll"?L"fresh local enrollment":L"enrollment journal maintenance")+L"\nRequest "+std::wstring(binding.begin(),binding.begin()+12);
+  const wchar_t* label=purpose=="profile-activation"?L"activate security profile 3; preserve identities and transport keys; keep restrictions in force":purpose=="enroll"?L"fresh local enrollment":purpose=="maintenance"?L"enrollment journal maintenance":purpose=="revoke"?L"permanently revoke local trust":purpose=="resume"?L"lift local safety restrictions":L"remove exact verified exported audit history";
+  auto text=L"Aether: "+std::wstring(label)+L"\nRequest "+std::wstring(binding.begin(),binding.begin()+12);
   const hstring message(text);
   check_hresult(factory->RequestVerificationForWindowAsync(hwnd,static_cast<HSTRING>(get_abi(message)),guid_of<decltype(operation)>(),put_abi(operation)));
   auto cancelled=std::make_shared<std::atomic<bool>>(false);

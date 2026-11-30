@@ -1,5 +1,7 @@
 # Application milestone status
 
+Current M1-B follow-up: the [final corrected candidate](M1-B-OPERATIONS.md#final-independent-review-follow-up) passed separate synthetic qualification and was then [deployed and verified on NOVA](M1-B-OPERATIONS.md#controlled-final-candidate-deployment-nova). Home is connected and durably Paused on security profile 3. The [earlier profile activation](M1-B-OPERATIONS.md#personal-production-upgrade) is historical. GitHub publication is pending at this pre-publication checkpoint. M1-C remains held.
+
 November 29, 2026 — NOVA / America/Chicago.
 
 | Milestone | Current state | Basis |
@@ -27,3 +29,8 @@ Alex subsequently authorized deployment and personal migration. Following a canc
 ## Accepted checkpoint publication — November 29, 2026
 
 Alex accepted the fresh-enrollment implementation, qualification and completed personal production deployment, including their stated limitations, and authorized the GitHub checkpoint on main. Earlier hold/no-publication statements above describe previous review boundaries. Current scope includes security/enrollment implementation, isolated qualification tooling, hardened production activation and public-safe documentation. Private evidence, installation identifiers, credentials, generated artifacts and runtime stores remain local. Canonical Planning remains outside this Git repository; accepted decisions are reflected in these application contracts/reports. Broader operational-limit work remains the next separate objective; M1-C is held.
+
+
+## Controlled final-candidate deployment (NOVA)
+
+The independently accepted corrected M1-B production package was deployed to the existing NOVA installation, without rebuilding, enrollment, credential rotation, profile activation or Resume. Eleven accepted artifact pins and all 82 package files were verified before and after transition; the previous package and launch record were retained locally. Profile 3 remains active and durably Paused. The Home reports an authenticated connection, and the new Core boot produced successful status activity. Data, preferences, identities, trust and retirement records, and encrypted credential files were unchanged. Prior audit journal bytes were preserved; the audit tail advanced with logged activity and the per-boot fence rotated on clean shutdown and startup without changing the durable restriction. The private active launch record was updated after successful verification. No personal recovery keys or private archive contents were used. No stage, commit, push or M1-C work occurred. See [deployment verification and qualification limits](M1-B-OPERATIONS.md#controlled-final-candidate-deployment-nova). GitHub publication requires separate approval; M1-C remains held.

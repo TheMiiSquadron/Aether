@@ -35,3 +35,6 @@ secrets*.json
 /tools/q0-07-driver-status.ps1
 /tools/q0-07-trace-review.mjs
 /tools/q0-07-trace-runner.mjs
+
+# Private encrypted audit exports
+*.aether-audit

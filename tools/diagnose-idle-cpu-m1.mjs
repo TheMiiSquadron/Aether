@@ -1,0 +1,23 @@
+import {createRequire} from 'node:module';
+import * as fs from 'node:fs';
+import {resolve,join} from 'node:path';
+import {spawnSync} from 'node:child_process';
+const require=createRequire(resolve('homes/windows/package.json')),{_electron}=require('playwright');
+const lib=require(resolve('.cache/m1/operations-integration.cjs'));
+const previous=JSON.parse(fs.readFileSync('.evidence/m1-b-operations/latest-final.json','utf8'));
+const old=JSON.parse(fs.readFileSync(previous.manifest,'utf8')),root=old.qualificationRoot;
+if(!root.toLowerCase().startsWith(resolve('.fixtures').toLowerCase()+'\\'))throw Error('Synthetic root required');
+const evidence=resolve('.evidence/m1-b-cpu/profile-'+Date.now());fs.mkdirSync(evidence,{recursive:true});
+fs.writeFileSync(join(evidence,'criteria.json'),JSON.stringify({purpose:'25-second in-process V8 sampling; diagnostic overhead excluded from qualification',root,qualification:{pairs:3,secondsPerState:60,warmupSeconds:10,cpuWallMaximum:.05,steadyRssMaximum:1610612736,peakRssMaximum:2147483648,startupMs:5000,ackP95Ms:100,ackMaximumMs:250,ackSamples:200},preservation:'No personal root, no credential or message payload logging'},null,2));
+const manifest=join(evidence,'build.json'),env={...process.env,TEMP:resolve('.cache/m1/tmp'),TMP:resolve('.cache/m1/tmp'),AETHER_BUILD_RECORD:manifest,AETHER_CPU_PROFILE_DIRECTORY:evidence};
+for(const k of ['NODE_OPTIONS','NODE_PATH','ELECTRON_RUN_AS_NODE'])delete env[k];
+let app,b;
+try{await lib.quiesceCore(root,old.coreDirectory,join(old.coreDirectory,'stop-enrollment-core.ps1'),old.quiesceSha);
+const r=spawnSync(resolve('.tools/node-v26.13.1-win-x64/node.exe'),['tools/build-home-m1.mjs','--operations-qualification','--qualification-root='+root],{env,encoding:'utf8',windowsHide:true,timeout:60000});fs.writeFileSync(join(evidence,'build.log'),(r.stdout??'')+(r.stderr??''));if(r.status!==0)throw Error('Profile build failed');
+b=JSON.parse(fs.readFileSync(manifest,'utf8'));app=await _electron.launch({executablePath:join(b.packaged[0].packagedPath,'Aether.exe'),env,timeout:15000});const page=await app.firstWindow();await page.getByRole('heading',{name:'A place for our conversations.'}).waitFor();
+const counts={};await app.evaluate(({ipcMain})=>{globalThis.__idleCounts={};for(const [channel,handler] of ipcMain._invokeHandlers){ipcMain._invokeHandlers.set(channel,async(...args)=>{const start=performance.now();try{return await handler(...args);}finally{const c=globalThis.__idleCounts[channel]??={count:0,ms:0};c.count++;c.ms+=performance.now()-start;}});}});
+await new Promise(r=>setTimeout(r,33000));
+fs.writeFileSync(join(evidence,'visible.json'),JSON.stringify({window:await app.evaluate(({BrowserWindow})=>{const w=BrowserWindow.getAllWindows()[0];return{minimized:w.isMinimized(),visible:w.isVisible(),focused:w.isFocused(),counts:globalThis.__idleCounts};}),renderer:await page.evaluate(()=>({hidden:document.hidden,visibility:document.visibilityState}))},null,2));
+await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].minimize());await new Promise(r=>setTimeout(r,10000));
+fs.writeFileSync(join(evidence,'minimized.json'),JSON.stringify({window:await app.evaluate(({BrowserWindow})=>{const w=BrowserWindow.getAllWindows()[0];return{minimized:w.isMinimized(),visible:w.isVisible(),focused:w.isFocused(),counts:globalThis.__idleCounts};}),renderer:await page.evaluate(()=>({hidden:document.hidden,visibility:document.visibilityState}))},null,2));
+}finally{if(app)await app.close();if(b)await lib.quiesceCore(root,b.coreDirectory,join(b.coreDirectory,'stop-enrollment-core.ps1'),b.quiesceSha);fs.writeFileSync('.evidence/m1-b-cpu/latest-profile.json',JSON.stringify({evidence,manifest},null,2));console.log(evidence);}

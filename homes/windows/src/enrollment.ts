@@ -4,9 +4,10 @@ import {join} from 'node:path';
 import {randomUUID,randomBytes} from 'node:crypto';
 import {EnrollmentStore,hash} from './enrollment-store.js';
 import {loadCredentials,loadLegacyCredentials,identityAsync,helperChild,ready,guardedRoot,type Credentials,native,plain} from './trust.js';
+import {deliverRestriction} from './priority-control.js';
 
 export type EnrollmentView={state:string;message:string;managed?:boolean;capacity?:{used:number;limit:number;warning:string};operation?:string};
-export type Binding={operation:string;nonce:string;purpose:'enroll'|'maintenance';candidate:string;revision:string;ownerId:string;installationId:string;founderSid:string};
+export type Binding={operation:string;nonce:string;purpose:'enroll'|'maintenance'|'revoke'|'resume'|'audit-removal'|'profile-activation';candidate:string;revision:string;ownerId:string;installationId:string;founderSid:string};
 export type Verification={binding:string;verifiedAt:number};
 export type Verifier=(binding:Binding,signal:AbortSignal)=>Promise<Verification>;
 export function bindingHash(binding:Binding){return hash(JSON.stringify(binding));}
@@ -38,6 +39,7 @@ export function nativeVerifier(executable:string,expectedHash:string,hwnd:()=>st
 export function ownerSid(verifier:string){const r=spawnSync(verifier,['owner'],{windowsHide:true,encoding:'utf8',timeout:5000});const sid=r.stdout.trim();if(r.status!==0||!/^S-1-5-[0-9-]+$/.test(sid))throw Error('FOUNDER_ACCOUNT_UNAVAILABLE');return sid;}
 export async function quiesceCore(root:string,core:string,script:string,expected:string){
  if(hash(readFileSync(script))!==expected)throw Error('QUIESCE_HELPER_INTEGRITY_FAILED');
+ const helper=join(core,'aether-local.exe');if(new EnrollmentStore(root,helper).operationsEnabled())try{await deliverRestriction(root,helper,'quiesce');}catch{/* Exact process-identity verification below remains mandatory; an unclean exit retains the fence. */}
  const executable=join(process.env.SystemRoot??'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe');
  await new Promise<void>((yes,no)=>{const c=spawn(executable,['-NoProfile','-NonInteractive','-Command',readFileSync(script,'utf8')],{windowsHide:true,env:{...process.env,AETHER_ENROLLMENT_ROOT:root,AETHER_ENROLLMENT_CORE:core},stdio:['ignore','pipe','pipe']});let output='';const timer=setTimeout(()=>{c.kill();no(Error('CORE_QUIESCE_TIMEOUT'));},10000);c.stdout.on('data',(b:Buffer)=>output+=b.toString());c.stderr.resume();c.on('error',()=>{clearTimeout(timer);no(Error('CORE_QUIESCE_FAILED'));});c.on('exit',code=>{clearTimeout(timer);code===0&&output.trim()==='CONFIRMED'?yes():no(Error('CORE_TERMINATION_UNCONFIRMED'));});});
 }
@@ -53,6 +55,16 @@ export class EnrollmentController{
  begin(){if(this.running)throw Error('ENROLLMENT_ALREADY_RUNNING');this.abort=new AbortController();this.current={state:'preparing',message:'Preparing new local credentials. No existing data will be imported or replaced.'};this.running=this.run(this.abort.signal).finally(()=>{this.abort=null;this.running=null;});return this.view();}
  async settled(){await this.running;return this.view();}
  async revoke(){this.cancel();await this.running;return this.locked(async()=>this.store.revoke(randomUUID()));}
+ /** Independent of ordinary Core sessions. Only trusted broker code can supply the bound action. */
+ async authorizeControl<T>(purpose:'revoke'|'resume'|'audit-removal'|'profile-activation',candidate:string,restrictionRevision:()=>string,signal:AbortSignal,action:(guard:()=>void,fresh:()=>void,operation:string,expiresAt:number)=>Promise<T>):Promise<T>{
+  return this.locked(async()=>{const {state,revision}=this.store.read();if(this.founderSid()!==state.founderSid)throw Error('OWNER_VERIFICATION_WRONG_OWNER');const restriction=restrictionRevision();
+   const b:Binding=Object.freeze({operation:randomUUID(),nonce:randomBytes(32).toString('hex'),purpose,candidate,revision:hash(revision+':'+restriction),ownerId:state.ownerId,installationId:state.installationId,founderSid:state.founderSid});
+   this.store.event(b.operation,'verification-requested',bindingHash(b));try{const proof=await this.verifier(b,signal),started=performance.now();let used=false;
+   const fresh=()=>{if(signal.aborted)throw Error('OWNER_VERIFICATION_CANCELLED');if(proof.binding!==bindingHash(b)||performance.now()-started>60000||Date.now()<proof.verifiedAt||Date.now()-proof.verifiedAt>60000)throw Error('INVALID_OR_EXPIRED_OWNER_PROOF');if(this.store.revision()!==revision)throw Error('CONTROL_REVISION_CHANGED');};const guard=()=>{fresh();if(restrictionRevision()!==restriction)throw Error('CONTROL_REVISION_CHANGED');};
+   guard();this.store.event(b.operation,'verification-consumed',bindingHash(b));if(used)throw Error('OWNER_PROOF_ALREADY_USED');used=true;return await action(guard,fresh,b.operation,proof.verifiedAt+60000);
+   }catch(error){try{this.store.event(b.operation,signal.aborted||error instanceof Error&&error.message.includes('CANCEL')?'verification-cancelled':'control-action-unconfirmed',bindingHash(b));}catch{throw Error('CONTROL_OUTCOME_AND_AUDIT_UNCONFIRMED');}throw error;}
+  });
+ }
  private async locked<T>(action:()=>Promise<T>):Promise<T>{
   const lock=helperChild(this.helper,'lock',hash(this.root.toLowerCase()+'\0enrollment-control'));lock.stdin.on('error',()=>{});
   const exited=(ms:number)=>new Promise<boolean>(done=>{if(lock.exitCode!==null||lock.signalCode!==null){done(true);return;}const end=()=>{clearTimeout(timer);done(true);};const timer=setTimeout(()=>{lock.off('exit',end);done(false);},ms);lock.once('exit',end);});
